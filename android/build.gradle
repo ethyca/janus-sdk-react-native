@@ -1,0 +1,55 @@
+import groovy.json.JsonSlurper
+
+buildscript {
+  ext.JanusSdkReactNative = [
+    minSdkVersion: 24,
+    compileSdkVersion: 36
+  ]
+
+  ext.getExtOrDefault = { prop ->
+    if (rootProject.ext.has(prop)) {
+      return rootProject.ext.get(prop)
+    }
+
+    return JanusSdkReactNative[prop]
+  }
+}
+
+// The Android Gradle and Kotlin plugins come from the app's root project, as in every React Native app.
+
+def packageJson = new JsonSlurper().parse(file("../package.json"))
+def janusAndroidVersion = packageJson.janusNative?.android
+if (!janusAndroidVersion) {
+  throw new GradleException("package.json is missing janusNative.android")
+}
+
+apply plugin: "com.android.library"
+
+if (project.extensions.findByName("kotlin") == null) {
+  apply plugin: "kotlin-android"
+}
+
+apply plugin: "com.facebook.react"
+
+android {
+  namespace "com.ethyca.janussdk.reactnative"
+
+  compileSdkVersion getExtOrDefault("compileSdkVersion")
+
+  defaultConfig {
+    minSdkVersion getExtOrDefault("minSdkVersion")
+  }
+
+  compileOptions {
+    sourceCompatibility JavaVersion.VERSION_17
+    targetCompatibility JavaVersion.VERSION_17
+  }
+}
+
+dependencies {
+  implementation "com.facebook.react:react-android"
+  // Resolved from https://ethyca.github.io/janus-sdk-android, which the consuming app must declare.
+  implementation "com.ethyca.janussdk:android:${janusAndroidVersion}"
+
+  testImplementation "junit:junit:4.13.2"
+}

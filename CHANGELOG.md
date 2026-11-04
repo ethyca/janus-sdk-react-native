@@ -1,0 +1,35 @@
+# Changelog
+
+## 0.1.0 (2026-11-04)
+
+Native build required: yes
+
+- Package scaffold: TypeScript build, ESLint, and Jest.
+- iOS pod `JanusSdkReactNative`, depending on the published `JanusSDK` 1.3.0 pod.
+- Android Gradle module, depending on the published `com.ethyca.janussdk:android` 1.3.0 artifact.
+- Expo config plugin that adds the native SDK setup during `expo prebuild` (Expo SDK 54 or later).
+- TypeScript API (`Janus`), public types, typed `JanusError` codes and the `JanusSdk` TurboModule spec.
+- iOS native module implementing the `JanusSdk` spec, wrapping the Janus iOS SDK.
+- Android native module implementing the `JanusSdk` spec, wrapping the Janus Android SDK.
+- Consent events from the native SDKs reach `addConsentEventListener` on iOS and Android, with the same `detail` keys on both. `experienceSelectionUpdated` carries the stored consent and fides string.
+- `setLogger` forwards native SDK log lines to a JavaScript logger on iOS and Android. Nothing is forwarded until a logger is set.
+- The example app has screens for checking that the consent experience presents over a React Navigation stack screen, a stack modal and a React Native `Modal`, in either orientation and in dark mode.
+- Both example apps have a web view harness: a `react-native-webview` screen with editable injected scripts and a timestamped message log, plus locally served FidesJS test pages that report what `__tcfapi` and `__gpp` return at the top of `<head>`, on `DOMContentLoaded` and on `FidesInitialized`.
+- The web view harness can seed the app's consent into the page through `fides_overrides`, a `fides_consent` cookie, a page-side `getPreferencesFn` or a post-load `Fides.updateConsent`, and the probe reports whether the page's TC string matches the app's.
+- The web view harness can seed the app's device ID into the page's cookie identity, write the cookie natively through Android's `CookieManager`, stop the page saving consent and notices served, and log each request FidesJS makes with the device ID it sends.
+- The bare example can register the web view harness's `WebView` with Google Mobile Ads, and a Google Publisher Tag test page logs the consent parameters of each ad request, for checking what registration passes to in-page ad tags.
+- The package builds the shared Janus web view bridge scripts and a React Native `native.js` into one string (`src/generated/webviewBridge.ts`, `npm run generate:bridge`), with a test that fails when it falls behind the shared scripts. The web view harness can inject it, push consent through it, and render through a native subclass of `react-native-webview`'s view manager.
+- The shared web view bridge, used here and by the iOS and Android SDKs, sends one `FidesInitialized` (marked `extraDetails.replayed`) built from `window.Fides` when it installs after FidesJS has fired that event, so the app still hears the page initialised. Its once-per-page install guard moved from this package's generated bundle into the shared scripts, so the native SDKs' loaders get it too. Janus's own TCF screen doesn't report the replayed event.
+- The bare example has an Ads screen that shows a native Google Mobile Ads test banner beside a Google Publisher Tag page in a `useJanusWebView` web view, with the device IAB keys and the page's ad request parameters. `scripts/ads-consent-check.js` drives it on an iOS simulator and an Android emulator and checks that both sides carry the same TCF and US choices.
+- Jest tests for the JavaScript layer, with the native module mocked. CI fails if coverage of `src/` drops below 100%.
+- README section on App Tracking Transparency: the Janus-owned prompt with `enableAtt`, moving from `expo-tracking-transparency`, and the app-owned alternative. The example apps get an `enableAtt` switch, and the Expo example an app-owned prompt.
+- `carryOverUSPrivacyOptOut` carries a "Do Not Sell" opt-out from the IAB US Privacy string into Janus consent on first launch, with `getUSPrivacyString` and `parseUSPrivacyOptOut`. The iOS and Android modules read `IABUSPrivacy_String`, so this needs a native build.
+- `ConsentMethod.externalProvider` (`external_provider`), from the 1.2.0 native SDKs. `carryOverUSPrivacyOptOut` saves with it, so consent reporting can tell carried-over consent apart from a choice made in the experience.
+- `internalConsent` is documented as returning the same values as `consent`, which is what the native modules return.
+- `enableBannerMode` passes banner mode through to the native SDKs, which show `banner_and_modal` experiences as a compact banner before the full modal. The native SDKs added it in 1.2.0.
+- `webViewConsent` returns the consent, fides string, consent metadata and `fides_user_device_id` in one call, for seeding a web view that runs FidesJS. It creates the device ID when none is stored. The iOS and Android modules read the ID the native SDK stores and sends to Fides, so this needs a native build.
+- `useJanusWebView({ url, disablePageSaves, onMessage })` returns props for a `react-native-webview` `WebView` and a `ready` flag. The page starts from the app's consent and `fides_user_device_id`, seeded into its `fides_consent` cookie at the same domain FidesJS saves to, and its FidesJS events reach `addConsentEventListener` as `webviewFides*` events. Page saves are off by default. `JANUS_WEBVIEW_BRIDGE` is now exported, and `react-native-webview` 13.13.1 or later, which reports the frame that sent each message, is an optional peer dependency. The web view harness has a `hook` seed mode that renders through it.
+- `webViewConsent` also returns `nonApplicableNoticeKeys`, the notices the current experience doesn't apply in the user's region. `useJanusWebView` leaves them out of the cookie it seeds, so in `include` mode a page gets no cookie until the user has actually chosen.
+- On Android, `useJanusWebView` writes the `fides_consent` cookie into the WebView's native cookie store before `ready` turns true, because `react-native-webview` can run the injected seed after the page's first script. It rewrites the cookie of every mounted page after a consent change and deletes it on `clearConsent`, so a reload is right from the cookie alone. iOS still seeds in the page. The new `writeWebViewCookie` and `clearWebViewCookie` native methods need a native build.
+- `useJanusWebView` sends each change to the app's consent into every page it has mounted, on iOS and Android, through the bridge's `UpdateConsent` message, so an open page updates without a reload and keeps the TC string. It rebuilds each page's seed too, so a reload starts from the new consent. After `clearConsent`, it deletes each page's consent cookie and reloads the page. Each page records in `sessionStorage` (`janus_app_consent_at`) when its newest app consent dates from, so a seed that runs late can't bring older consent back. The web view harness has `reloadPage` and `pageState` run steps.
+
