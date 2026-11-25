@@ -1,5 +1,14 @@
-import type { WebViewConsent } from "../types";
-import { chosenConsent, cookieScript, PAGE_CONSENT_AT_KEY } from "./seed";
+import type { AgeBracket, ConsentValues, WebViewConsent } from "../types";
+import {
+  chosenConsent,
+  cookieScript,
+  installAgeSignalScript,
+  PAGE_CONSENT_AT_KEY,
+  recordResetStateScript,
+  unsavedConsentScript,
+  unsavedOptOutKeys,
+} from "./seed";
+import type { PageResetState } from "./seed";
 
 // Page script that records `expression`'s value as when the page's newest app consent was given.
 function recordConsentExpression(expression: string): string {
@@ -111,16 +120,62 @@ true;`;
  * deletes the page's consent cookie and reloads the page, which then starts with no consent.
  * The bridge's `UpdateConsent` can't do this, because the page merges it into its own consent,
  * and neither can `Fides.init()`, which rebuilds the TC string from the experience in memory.
- * A page without the bridge, such as another site the user went on to, is left alone and the
- * app is told.
+ * Given `state`, the reloaded page starts from that age bracket and those unsaved opt-outs even
+ * if the WebView still has the seed from before the change. A page without the bridge, such as
+ * another site the user went on to, is left alone and the app is told.
  */
-export function resetConsentScript(): string {
+export function resetConsentScript(state?: PageResetState): string {
   return `if (${BRIDGE_PRESENT}) {
 ${recordConsentNow()}
+${state ? recordResetStateScript(state) : ""}
 ${cookieScript(null)}
 location.reload();
 } else {
 ${logNoBridge("The page has no Janus bridge, so it wasn't reset after the app's consent was cleared.")}
+}
+true;`;
+}
+
+/**
+ * The script for `injectJavaScript` that gives an open page a new age bracket. A page that
+ * already has the age signal script updates it, re-initializing FidesJS only for a new value;
+ * one that started without a bracket installs it and re-initializes FidesJS if it has already
+ * read its overrides. Pages without the Janus bridge, such as another site, are left alone.
+ */
+export function updateAgeSignalScript(signal: AgeBracket | null): string {
+  const install =
+    signal === null
+      ? ""
+      : ` else {
+${installAgeSignalScript(signal)}
+    if (window.Fides && window.Fides.initialized && window.Fides.init) {
+      window.Fides.init();
+    }
+  }`;
+  return `if (${BRIDGE_PRESENT}) {
+  if (window.Janus.updateFidesAgeSignal) {
+    window.Janus.updateFidesAgeSignal(${JSON.stringify(signal)});
+  }${install}
+}
+true;`;
+}
+
+/**
+ * The script for `injectJavaScript` that gives an open page the app's unsaved opt-outs, such as
+ * the age signal's, without a reload: later FidesJS inits use them, and a page whose FidesJS has
+ * initialized applies them now through the bridge's `applyAgeSignalOptOuts`, in memory, or as
+ * `age_signal` on a page that holds a saved choice. A page without the bridge is left alone.
+ */
+export function updateUnsavedConsentScript(values: ConsentValues): string {
+  return `if (${BRIDGE_PRESENT}) {
+  if (window.Janus.updateUnsavedOptOuts) {
+    window.Janus.updateUnsavedOptOuts(${JSON.stringify(values)}, ${JSON.stringify(unsavedOptOutKeys(values))});
+  } else {
+${unsavedConsentScript(values)}
+  }
+  if (window.Fides && window.Fides.initialized && window.Janus.applyAgeSignalOptOuts) {
+    window.Janus.applyAgeSignalOptOuts(${JSON.stringify(values)});
+  }
 }
 true;`;
 }

@@ -1,20 +1,24 @@
 const JANUS_MAVEN_URL = "https://ethyca.github.io/janus-sdk-android";
 const BLOCK_TAG = "@ethyca/janus-sdk-react-native";
 
-function beginMarker(comment) {
-  return `${comment} @generated begin ${BLOCK_TAG}`;
+function blockTag(id) {
+  return id ? `${BLOCK_TAG} ${id}` : BLOCK_TAG;
 }
 
-function endMarker(comment) {
-  return `${comment} @generated end ${BLOCK_TAG}`;
+function beginMarker(comment, id) {
+  return `${comment} @generated begin ${blockTag(id)}`;
+}
+
+function endMarker(comment, id) {
+  return `${comment} @generated end ${blockTag(id)}`;
 }
 
 // Replaces this package's tagged block if it's already there, so prebuild can
 // run any number of times; otherwise inserts it after the anchor line, or at
-// the end of the file when there is no anchor.
-function upsertBlock(contents, block, { comment, anchor }) {
-  const begin = beginMarker(comment);
-  const end = endMarker(comment);
+// the end of the file when there is no anchor. `id` tells apart blocks in the same file.
+function upsertBlock(contents, block, { comment, anchor, id }) {
+  const begin = beginMarker(comment, id);
+  const end = endMarker(comment, id);
   const tagged = `${begin}\n${block}\n${end}`;
   const lines = contents.split("\n");
   const start = lines.findIndex((line) => line.trim() === begin.trim());
@@ -28,6 +32,23 @@ function upsertBlock(contents, block, { comment, anchor }) {
     return `${contents.replace(/\n*$/, "\n")}\n${tagged}\n`;
   }
   lines.splice(at + 1, 0, tagged);
+  return lines.join("\n");
+}
+
+// Removes this package's tagged block, and the blank line upsertBlock put before it.
+function removeBlock(contents, { comment, id }) {
+  const lines = contents.split("\n");
+  const start = lines.findIndex(
+    (line) => line.trim() === beginMarker(comment, id).trim(),
+  );
+  const stop = lines.findIndex(
+    (line) => line.trim() === endMarker(comment, id).trim(),
+  );
+  if (start === -1 || stop < start) {
+    return contents;
+  }
+  const from = start > 0 && lines[start - 1] === "" ? start - 1 : start;
+  lines.splice(from, stop - from + 1);
   return lines.join("\n");
 }
 
@@ -54,6 +75,38 @@ function addJanusMavenRepo(buildGradle) {
     "}",
   ].join("\n");
   return upsertBlock(buildGradle, block, { comment: "//" });
+}
+
+// The version the Janus Android SDK builds against. The SDK leaves the library to the app, so
+// apps that don't use the age signal don't carry it.
+const PLAY_AGE_SIGNALS = "com.google.android.play:age-signals:0.0.4";
+
+const PLAY_AGE_SIGNALS_BLOCK = { comment: "//", id: "play-age-signals" };
+
+// Adds Google Play Age Signals to the app module when enableAgeSignal is on, and removes the
+// block this plugin added once it is off, since a prebuild without --clean keeps the file.
+// Only a Groovy build file can be edited; any other is left alone unless the block is needed.
+function applyPlayAgeSignals(
+  appBuildGradle,
+  enableAgeSignal,
+  language = "groovy",
+) {
+  if (!enableAgeSignal) {
+    return language === "groovy"
+      ? removeBlock(appBuildGradle, PLAY_AGE_SIGNALS_BLOCK)
+      : appBuildGradle;
+  }
+  if (language !== "groovy") {
+    throw new Error(
+      `${BLOCK_TAG}: android/app/build.gradle must be Groovy to add Google Play Age Signals.`,
+    );
+  }
+  const block = [
+    "dependencies {",
+    `  implementation("${PLAY_AGE_SIGNALS}")`,
+    "}",
+  ].join("\n");
+  return upsertBlock(appBuildGradle, block, PLAY_AGE_SIGNALS_BLOCK);
 }
 
 const TRACKING_PLUGIN = "expo-tracking-transparency";
@@ -110,9 +163,31 @@ function applyTrackingPermission(config, userTrackingPermission) {
   };
 }
 
+const DECLARED_AGE_RANGE_ENTITLEMENT = "com.apple.developer.declared-age-range";
+
+// Sets the entitlement in the app config's ios.entitlements, which prebuild writes to the
+// app's entitlements file on every run.
+function applyAgeSignalEntitlement(config, enableAgeSignal) {
+  const ios = config.ios ?? {};
+  if (!enableAgeSignal) {
+    return ios;
+  }
+  return {
+    ...ios,
+    entitlements: {
+      ...ios.entitlements,
+      [DECLARED_AGE_RANGE_ENTITLEMENT]: true,
+    },
+  };
+}
+
 module.exports = {
+  DECLARED_AGE_RANGE_ENTITLEMENT,
   JANUS_MAVEN_URL,
+  PLAY_AGE_SIGNALS,
   addJanusPod,
   addJanusMavenRepo,
+  applyAgeSignalEntitlement,
+  applyPlayAgeSignals,
   applyTrackingPermission,
 };

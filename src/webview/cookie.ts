@@ -14,6 +14,7 @@ const NATIVE_TIMEOUT_MS = 10_000;
 const CONSENT_CHANGED: ReadonlySet<string> = new Set([
   JanusEventType.experienceSelectionUpdated,
   JanusEventType.consentUpdatedFromWebView,
+  JanusEventType.ageSignalUpdated,
 ]);
 
 /**

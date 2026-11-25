@@ -14,6 +14,7 @@ import { parseUSPrivacyOptOut } from "./usPrivacy";
 import { syncMountedWebViews } from "./webview/useJanusWebView";
 import { ConsentMethod, LogLevel, USPrivacyCarryOverResult } from "./types";
 import type {
+  AgeBracket,
   CarryOverUSPrivacyOptOutOptions,
   ConsentMetadata,
   ConsentValues,
@@ -259,7 +260,7 @@ export const Janus = Object.freeze({
     return call(async (module) => {
       await module.clearConsent(clearMetadata);
       // Neither native SDK emits an event for a clear, so the mounted pages are reset here.
-      await syncMountedWebViews();
+      await syncMountedWebViews({ reset: true });
     });
   },
 
@@ -290,6 +291,14 @@ export const Janus = Object.freeze({
    */
   setExternalId(externalId: string | null): Promise<void> {
     return call((module) => module.setExternalId(externalId));
+  },
+
+  /**
+   * Sets the user's age bracket, for apps that already know it. It takes precedence over
+   * the app store signal. Call it before showing an experience.
+   */
+  setAgeSignal(ageBracket: AgeBracket): Promise<void> {
+    return call((module) => module.setAgeSignal(ageBracket));
   },
 
   /** Looks up the user's region from their IP address. Rejects with `LOCATION_ERROR` on failure. */

@@ -1,5 +1,5 @@
 import { USPrivacyCarryOverResult } from "./types.js";
-import type { CarryOverUSPrivacyOptOutOptions, ConsentMetadata, ConsentValues, IABTCFValues, IPLocation, JanusConfiguration, JanusEventListener, JanusEventSubscription, JanusLogger, PrivacyExperience, SetConsentOptions, WebViewConsent } from "./types.js";
+import type { AgeBracket, CarryOverUSPrivacyOptOutOptions, ConsentMetadata, ConsentValues, IABTCFValues, IPLocation, JanusConfiguration, JanusEventListener, JanusEventSubscription, JanusLogger, PrivacyExperience, SetConsentOptions, WebViewConsent } from "./types.js";
 export * from "./types.js";
 export { parseJanusEventType } from "./convert.js";
 export { parseUSPrivacyOptOut } from "./usPrivacy.js";
@@ -102,6 +102,11 @@ export declare const Janus: Readonly<{
      * after the user logs in, and pass null on logout.
      */
     setExternalId(externalId: string | null): Promise<void>;
+    /**
+     * Sets the user's age bracket, for apps that already know it. It takes precedence over
+     * the app store signal. Call it before showing an experience.
+     */
+    setAgeSignal(ageBracket: AgeBracket): Promise<void>;
     /** Looks up the user's region from their IP address. Rejects with `LOCATION_ERROR` on failure. */
     getLocationByIPAddress(): Promise<IPLocation>;
     /**

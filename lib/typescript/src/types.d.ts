@@ -36,8 +36,21 @@ export declare const ConsentMethod: {
     readonly error: "error";
     /** Consent was pre-set to opt out because Apple ATT permission was denied. iOS only. */
     readonly attDenied: "att_denied";
+    /** Janus opted the notice out because the user's age bracket is under 16. */
+    readonly ageSignal: "age_signal";
+    /** The app recorded a parent's opt-in for a child under 13. */
+    readonly parentalConsent: "parental_consent";
 };
 export type ConsentMethod = (typeof ConsentMethod)[keyof typeof ConsentMethod];
+/** The user's age bracket. Mirrors `AgeBracket` in the iOS and Android SDKs. */
+export declare const AgeBracket: {
+    readonly under13: "under13";
+    readonly age13To15: "age13To15";
+    readonly age16To17: "age16To17";
+    readonly adult: "adult";
+    readonly unknown: "unknown";
+};
+export type AgeBracket = (typeof AgeBracket)[keyof typeof AgeBracket];
 /** Event types emitted by the Janus SDK. Each lists the keys its `detail` carries, if any. */
 export declare const JanusEventType: {
     /** The privacy experience was shown to the user. */
@@ -66,6 +79,11 @@ export declare const JanusEventType: {
     readonly webviewFidesUpdated: "webviewFidesUpdated";
     /** Consent has been updated from a web view. Detail: `consent` and `fidesString`. */
     readonly consentUpdatedFromWebView: "consentUpdatedFromWebView";
+    /**
+     * The age bracket Janus gives web views changed. No detail: read `ageSignal` from
+     * `Janus.webViewConsent`.
+     */
+    readonly ageSignalUpdated: "ageSignalUpdated";
     /** An event type this version of the package doesn't know about. */
     readonly unknown: "unknown";
 };
@@ -114,6 +132,16 @@ export interface JanusConfiguration {
      * All, Accept All and Manage preferences, before the full modal. Defaults to false.
      */
     enableBannerMode?: boolean;
+    /**
+     * Whether Janus reads the user's age bracket from the app store during initialization
+     * (Apple Declared Age Range, Google Play Age Signals). Defaults to false. On iOS the app
+     * needs the `com.apple.developer.declared-age-range` entitlement; on Android it needs the
+     * `com.google.android.play:age-signals` dependency. With Expo, the config plugin's
+     * `enableAgeSignal` option adds both.
+     */
+    enableAgeSignal?: boolean;
+    /** An age bracket the app already knows; it takes precedence over the app store signal. */
+    ageBracket?: AgeBracket | null;
 }
 /**
  * Notice keys to consent values. Values are booleans, or consent mechanism strings
@@ -146,6 +174,11 @@ export interface WebViewConsent extends ConsentMetadata {
      * never saw them. Empty before an experience loads.
      */
     nonApplicableNoticeKeys: string[];
+    /**
+     * The age bracket the native SDK gives its own web views, for FidesJS's `fides_age_signal`
+     * option, or null while the age signal is off.
+     */
+    ageSignal: AgeBracket | null;
 }
 /** A summary of the privacy experience Janus loaded. */
 export interface PrivacyExperience {

@@ -86,6 +86,8 @@ static void (^rejecter(RCTPromiseRejectBlock reject))(NSString *, NSString *, NS
   consentNonApplicableFlagMode:config.consentNonApplicableFlagMode() ?: @""
                      enableAtt:config.enableAtt()
               enableBannerMode:config.enableBannerMode()
+               enableAgeSignal:config.enableAgeSignal()
+                    ageBracket:config.ageBracket()
                        resolve:resolve
                         reject:rejecter(reject)];
 }
@@ -200,6 +202,13 @@ static void (^rejecter(RCTPromiseRejectBlock reject))(NSString *, NSString *, NS
                reject:(RCTPromiseRejectBlock)reject
 {
   [_impl setExternalId:externalId resolve:resolve];
+}
+
+- (void)setAgeSignal:(NSString *)ageBracket
+             resolve:(RCTPromiseResolveBlock)resolve
+              reject:(RCTPromiseRejectBlock)reject
+{
+  [_impl setAgeSignal:ageBracket resolve:resolve reject:rejecter(reject)];
 }
 
 - (void)getLocationByIPAddress:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject

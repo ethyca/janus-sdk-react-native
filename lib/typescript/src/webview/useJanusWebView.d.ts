@@ -35,11 +35,14 @@ export interface UseJanusWebViewResult {
 export declare function mountedJanusWebViews(): ReadonlyMap<WebViewRef, string>;
 /**
  * Brings every mounted page up to the app's consent: rewrites its cookie on Android, rebuilds
- * its seed so a reload starts from it, and pushes it into the page, or resets the page once
- * the consent is cleared. Calls made while one runs share the next run, so a burst of changes
- * reaches each page once, with the last state. Never rejects.
+ * its seed so a reload starts from it, and pushes it into the page, or, with `reset` after
+ * `clearConsent`, resets the page. Calls made while one runs share the next run, so a burst of
+ * changes reaches each page once, with the last state, and a reset asked for in the burst still
+ * happens. Never rejects.
  */
-export declare function syncMountedWebViews(): Promise<void>;
+export declare function syncMountedWebViews({ reset, }?: {
+    reset?: boolean;
+}): Promise<void>;
 /**
  * Shows a page running FidesJS with the app's consent. Spread `webViewProps` on a
  * `react-native-webview` `WebView` once `ready` is true. The page starts from the app's

@@ -12,7 +12,7 @@ export declare function toNativeConfiguration(config: JanusConfiguration): Nativ
 export declare function toDate(value: string | null): Date | null;
 export declare function toConsentMethod(value: string | null): ConsentMethod | null;
 export declare function toConsentMetadata(metadata: NativeConsentMetadata): ConsentMetadata;
-export declare function toWebViewConsent({ consent, fidesString, fidesUserDeviceId, nonApplicableNoticeKeys, ...metadata }: NativeWebViewConsent): WebViewConsent;
+export declare function toWebViewConsent({ consent, fidesString, fidesUserDeviceId, nonApplicableNoticeKeys, ageSignal, ...metadata }: NativeWebViewConsent): WebViewConsent;
 /** Maps an event type string to a `JanusEventType`, or `unknown` if it isn't one. */
 export declare function parseJanusEventType(value: unknown): JanusEventType;
 export declare function toJanusEvent(payload: unknown): JanusEvent;

@@ -53,9 +53,10 @@ The pod includes the SDK's privacy manifest, so there's nothing to add under `io
 
 ### Plugin options
 
-| Option                   | Effect                                                                                                                            |
-| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------- |
-| `userTrackingPermission` | Sets `NSUserTrackingUsageDescription` in Info.plist, which iOS needs when Janus requests App Tracking Transparency (`enableAtt`). |
+| Option                   | Effect                                                                                                                                                                                            |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `userTrackingPermission` | Sets `NSUserTrackingUsageDescription` in Info.plist, which iOS needs when Janus requests App Tracking Transparency (`enableAtt`).                                                                 |
+| `enableAgeSignal`        | When `true`, adds what Janus needs to read the age range (`enableAgeSignal`): the `com.apple.developer.declared-age-range` entitlement on iOS and the Google Play Age Signals library on Android. |
 
 ```json
 [
@@ -77,7 +78,7 @@ A changed message applies on the next `npx expo prebuild`; you don't need `--cle
 The pod depends on the native `JanusSDK` pod, which isn't published to CocoaPods trunk. Because of this, your app's `ios/Podfile` has to point CocoaPods at its published podspec. Without that line, `pod install` fails with:
 
 ```
-[!] Unable to find a specification for `JanusSDK (= 1.3.0)` depended upon by `JanusSdkReactNative`
+[!] Unable to find a specification for `JanusSDK (= 1.4.2)` depended upon by `JanusSdkReactNative`
 ```
 
 The pod pins an exact `JanusSDK` version, so read it from the installed package rather than copying the number. That way the line keeps working when you upgrade to a release that pins a newer native SDK:
@@ -194,6 +195,60 @@ When banner mode is on:
 4. **A non-dismissable experience keeps the banner up** until the user makes a choice.
 
 TCF experiences and `modal` experiences are unaffected.
+
+## Minor age signal
+
+App store age laws, such as California's Digital Age Assurance Act (AB 1043) from 2027, have the app store tell each app the user's age bracket. Once an app has that signal, the CCPA treats it as knowing the user's age, so it may not sell or share the data of a user under 16 for targeted ads without opt-in. The native iOS and Android SDKs apply this for you: when the user is under 16, they opt every GPC-flagged, non-notice-only notice out before showing an experience or reporting consent. This package passes the settings through, so the behavior is the same on both platforms.
+
+**Requires Fides 3.3.0 or later.** With an older Fides server, Janus still applies the age signal on the device, but Fides saves its opt-outs without the `age_signal` and `parental_consent` reasons, and the FidesJS in your WebViews doesn't apply the bracket itself (Janus still turns back any opt-in those pages try to save).
+
+The bracket comes from one of two sources:
+
+1. **The app store.** Set `enableAgeSignal: true`, and Janus asks the platform for the user's age range during `initialize`: Apple's Declared Age Range API on iOS 26 or later, and Google Play Age Signals on Android. If the platform fails, times out, or the user declines to share, the bracket is `unknown` and initialization completes normally.
+2. **Your app.** If you already know the user's age range, pass `ageBracket` to `initialize`, or call `setAgeSignal` when it arrives later. A bracket from your app always wins.
+
+```ts
+import {
+  AgeBracket,
+  ConsentMethod,
+  Janus,
+} from "@ethyca/janus-sdk-react-native";
+
+await Janus.initialize({ apiHost, propertyId, enableAgeSignal: true });
+// or
+await Janus.initialize({
+  apiHost,
+  propertyId,
+  ageBracket: AgeBracket.age13To15,
+});
+// or, for a bracket that arrives later
+await Janus.setAgeSignal(AgeBracket.age13To15);
+```
+
+The brackets are `under13`, `age13To15`, `age16To17`, `adult`, and `unknown`. A bracket passed through `setAgeSignal` after `initialize` can arrive after an experience has already shown, so in that case set `autoShowExperience: false` and call `showExperience()` after `setAgeSignal`.
+
+`enableAgeSignal` needs platform setup:
+
+1. **iOS** needs the `com.apple.developer.declared-age-range` entitlement. With Expo, set the plugin's `enableAgeSignal` option; otherwise add the Declared Age Range capability in Xcode.
+2. **Android** needs `implementation "com.google.android.play:age-signals:0.0.4"` in `android/app/build.gradle`, which requires `minSdk` 23. With Expo, the plugin's `enableAgeSignal` option adds it.
+
+An under-13 notice can only be switched on through your app, once it has verified a parent's consent:
+
+```ts
+await Janus.setConsent({
+  values: { data_sales_and_sharing: true },
+  consentMethod: ConsentMethod.parentalConsent,
+  saveToFides: true,
+});
+```
+
+Opt-outs that Janus applies are saved to Fides with `ConsentMethod.ageSignal` (`age_signal`), and a parent's opt-in with `ConsentMethod.parentalConsent` (`parental_consent`). The bracket itself never leaves the device.
+
+### Web views
+
+Pages shown with `useJanusWebView` get the bracket the native SDK applies, as FidesJS's `fides_age_signal` option, so FidesJS applies the same rules: restricted notices start off, and Accept All or the page's own `Fides.updateConsent` can't turn them on for a minor. The hook writes the option only once FidesJS starts on the page, only in the top frame, and only on the seeded site, and it updates open pages when the bracket changes (the `ageSignalUpdated` event). `Janus.webViewConsent` reports it as `ageSignal`, or `null` while the age signal is off.
+
+Like the page's other overrides, the bracket can be read by any script on the page. Don't load third-party tags that read `fides_overrides` on pages you show in the app.
 
 ## App Tracking Transparency (iOS)
 
@@ -330,13 +385,13 @@ How it works:
 
 The call resolves with what it did, one of the `USPrivacyCarryOverResult` values:
 
-| Result              | Meaning                                                                                                  |
-| ------------------- | -------------------------------------------------------------------------------------------------------- |
-| `optedOut`          | The user had opted out of sale, so Janus now has them opted out of the notice.                           |
-| `consentExists`     | Janus already had a value for the notice, so nothing changed.                                            |
-| `noExperience`      | No experience was loaded, so nothing changed. The next launch tries again.                               |
-| `notOptedOut`       | The string says the user didn't opt out of sale.                                                         |
-| `noUSPrivacyString` | There's no valid string, or it marks the opt-out as not applicable.                                      |
+| Result              | Meaning                                                                        |
+| ------------------- | ------------------------------------------------------------------------------ |
+| `optedOut`          | The user had opted out of sale, so Janus now has them opted out of the notice. |
+| `consentExists`     | Janus already had a value for the notice, so nothing changed.                  |
+| `noExperience`      | No experience was loaded, so nothing changed. The next launch tries again.     |
+| `notOptedOut`       | The string says the user didn't opt out of sale.                               |
+| `noUSPrivacyString` | There's no valid string, or it marks the opt-out as not applicable.            |
 
 If your app kept the string under a different key, read it yourself and pass it as `usPrivacyString`. `parseUSPrivacyOptOut` reads a string the same way the call does: `true` for an opt-out, `false` for none, and `null` when the string is missing, malformed or not applicable. If your app kept a plain on/off setting instead, call `setConsent` at the same point, with the notice set to `false`, `consentMethod: ConsentMethod.externalProvider` and `saveToFides: true`, but only when `Janus.consent` has no value for that notice.
 
@@ -350,8 +405,8 @@ Each release of this package pins native SDK versions in the `janusNative` field
 
 ```json
 "janusNative": {
-  "ios": "1.3.0",
-  "android": "1.3.0"
+  "ios": "1.4.2",
+  "android": "1.4.2"
 }
 ```
 

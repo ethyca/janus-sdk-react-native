@@ -11,6 +11,7 @@ import com.ethyca.janussdk.android.consent.IABTCFStorage
 import com.ethyca.janussdk.android.events.ConsentUpdatedFromWebViewEvent
 import com.ethyca.janussdk.android.events.ExperienceSelectionUpdatedEvent
 import com.ethyca.janussdk.android.events.JanusEvent
+import com.ethyca.janussdk.android.models.AgeBracket
 import com.ethyca.janussdk.android.models.ConsentFlagType
 import com.ethyca.janussdk.android.models.ConsentMethod
 import com.ethyca.janussdk.android.models.ConsentNonApplicableFlagMode
@@ -27,6 +28,8 @@ import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 import java.util.UUID
+
+internal fun parseAgeBracket(value: String): AgeBracket? = AgeBracket.values().find { it.value == value }
 
 /** Calls the native Janus SDK. Every call runs on the UI thread, where the SDK shows its UI. */
 class JanusSdkModule(reactContext: ReactApplicationContext) : NativeJanusSdkSpec(reactContext) {
@@ -82,6 +85,12 @@ class JanusSdkModule(reactContext: ReactApplicationContext) : NativeJanusSdkSpec
         return
       }
     }
+    val ageBracket = config.getString("ageBracket")?.let { value ->
+      parseAgeBracket(value) ?: run {
+        promise.reject(ErrorCode.INVALID_ARGS, "Unknown ageBracket \"$value\"")
+        return
+      }
+    }
     // enableAtt is iOS only, so it isn't read here.
     val janusConfig = JanusConfiguration.Builder()
       .apiHost(apiHost)
@@ -96,6 +105,8 @@ class JanusSdkModule(reactContext: ReactApplicationContext) : NativeJanusSdkSpec
       .consentFlagType(flagType)
       .consentNonApplicableFlagMode(nonApplicableFlagMode)
       .enableBannerMode(config.getBoolean("enableBannerMode"))
+      .enableAgeSignal(config.getBoolean("enableAgeSignal"))
+      .ageBracket(ageBracket)
       .build()
 
     onUiThread(promise) {
@@ -170,6 +181,7 @@ class JanusSdkModule(reactContext: ReactApplicationContext) : NativeJanusSdkSpec
             "nonApplicableNoticeKeys",
             Arguments.fromList(Janus.currentExperience?.nonApplicablePrivacyNotices.orEmpty()),
           )
+          putString("ageSignal", Janus.webViewAgeSignal?.value)
         },
       )
     }
@@ -358,6 +370,17 @@ class JanusSdkModule(reactContext: ReactApplicationContext) : NativeJanusSdkSpec
   override fun setExternalId(externalId: String?, promise: Promise) {
     onUiThread(promise) {
       Janus.setExternalId(externalId)
+      promise.resolve(null)
+    }
+  }
+
+  override fun setAgeSignal(ageBracket: String, promise: Promise) {
+    val bracket = parseAgeBracket(ageBracket) ?: run {
+      promise.reject(ErrorCode.INVALID_ARGS, "Unknown ageBracket \"$ageBracket\"")
+      return
+    }
+    onUiThread(promise) {
+      Janus.setAgeSignal(bracket)
       promise.resolve(null)
     }
   }

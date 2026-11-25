@@ -14,8 +14,18 @@ import {
   readConsentForPages,
 } from "./cookie";
 import { handleWebViewMessage } from "./messages";
-import { resetConsentScript, updateConsentScript } from "./push";
-import { consentCookie, isOnSeededSite, seedScript } from "./seed";
+import {
+  resetConsentScript,
+  updateAgeSignalScript,
+  updateUnsavedConsentScript,
+  updateConsentScript,
+} from "./push";
+import {
+  consentCookie,
+  isOnSeededSite,
+  seedScript,
+  unsavedOptOuts,
+} from "./seed";
 
 type WebViewRef = RefObject<ComponentRef<typeof WebView> | null>;
 
@@ -57,8 +67,9 @@ interface Seed {
 
 interface MountedWebView {
   url: string;
-  // Brings the page up to `snapshot`; `stored` is whether its native cookie already holds it.
-  update: (snapshot: WebViewConsent, stored: boolean) => void;
+  // Brings the page up to `snapshot`; `stored` is whether its native cookie already holds it,
+  // and `reset` whether the app's consent was cleared.
+  update: (snapshot: WebViewConsent, stored: boolean, reset: boolean) => void;
 }
 
 // Lets a consent change reach every page that's already showing.
@@ -66,6 +77,8 @@ const mountedWebViews = new Map<WebViewRef, MountedWebView>();
 let consentChanges: EmitterSubscription | null = null;
 let syncing: Promise<void> = Promise.resolve();
 let nextSync: Promise<void> | null = null;
+// Whether a run still owes the pages a reset for a `clearConsent`.
+let resetPending = false;
 
 /** Every web view the hook has mounted, to the url it loads. */
 export function mountedJanusWebViews(): ReadonlyMap<WebViewRef, string> {
@@ -93,9 +106,11 @@ async function syncNow(): Promise<void> {
   if (nextSync !== null) {
     return;
   }
+  const reset = resetPending;
+  resetPending = false;
   for (const view of views) {
     try {
-      view.update(consent.snapshot, consent.stored.has(view.url));
+      view.update(consent.snapshot, consent.stored.has(view.url), reset);
     } catch (error) {
       log(
         `Couldn't bring a page up to the app's consent: ${String(error)}`,
@@ -107,17 +122,35 @@ async function syncNow(): Promise<void> {
 
 /**
  * Brings every mounted page up to the app's consent: rewrites its cookie on Android, rebuilds
- * its seed so a reload starts from it, and pushes it into the page, or resets the page once
- * the consent is cleared. Calls made while one runs share the next run, so a burst of changes
- * reaches each page once, with the last state. Never rejects.
+ * its seed so a reload starts from it, and pushes it into the page, or, with `reset` after
+ * `clearConsent`, resets the page. Calls made while one runs share the next run, so a burst of
+ * changes reaches each page once, with the last state, and a reset asked for in the burst still
+ * happens. Never rejects.
  */
-export function syncMountedWebViews(): Promise<void> {
+export function syncMountedWebViews({
+  reset = false,
+}: { reset?: boolean } = {}): Promise<void> {
+  resetPending ||= reset;
   nextSync ??= syncing.then(() => {
     nextSync = null;
     return syncNow();
   });
   syncing = nextSync;
   return nextSync;
+}
+
+// The script that brings an open page up to `snapshot`. A clear resets the page, and the reload
+// can start before the WebView has the rebuilt seed, so the reset carries the bracket and
+// opt-outs the page should start from. Without a saved choice there's no consent to push, only
+// the bracket and unsaved opt-outs, which the page takes without a reload.
+function pushScript(snapshot: WebViewConsent, reset: boolean): string {
+  const unsavedConsent = unsavedOptOuts(snapshot);
+  if (consentCookie(snapshot) === null) {
+    return reset
+      ? resetConsentScript({ ageSignal: snapshot.ageSignal, unsavedConsent })
+      : `${updateUnsavedConsentScript(unsavedConsent)}\n${updateAgeSignalScript(snapshot.ageSignal)}`;
+  }
+  return `${updateConsentScript(snapshot)}\n${updateAgeSignalScript(snapshot.ageSignal)}`;
 }
 
 async function buildSeed(
@@ -127,7 +160,12 @@ async function buildSeed(
   try {
     const { snapshot, stored } = await readConsentForPage(url);
     // A stored cookie is newer than this script once consent changes, so the page keeps it.
-    return seedScript(stored ? null : snapshot, { disablePageSaves, url });
+    return seedScript(stored ? null : snapshot, {
+      disablePageSaves,
+      url,
+      ageSignal: snapshot.ageSignal,
+      unsavedConsent: unsavedOptOuts(snapshot),
+    });
   } catch (error) {
     // The page still gets the bridge, and starts from its own consent as it would without the app.
     log(
@@ -172,7 +210,7 @@ export function useJanusWebView({
   useEffect(() => {
     const view: MountedWebView = {
       url,
-      update: (snapshot, stored) => {
+      update: (snapshot, stored, reset) => {
         if (mountedWebViews.get(ref) !== view) {
           return;
         }
@@ -181,15 +219,13 @@ export function useJanusWebView({
           script: seedScript(stored ? null : snapshot, {
             disablePageSaves,
             url,
+            ageSignal: snapshot.ageSignal,
+            unsavedConsent: unsavedOptOuts(snapshot),
           }),
           url,
           disablePageSaves,
         });
-        ref.current?.injectJavaScript(
-          consentCookie(snapshot) === null
-            ? resetConsentScript()
-            : updateConsentScript(snapshot),
-        );
+        ref.current?.injectJavaScript(pushScript(snapshot, reset));
       },
     };
     mountedWebViews.set(ref, view);

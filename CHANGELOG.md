@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.2.0 (2026-11-25)
+
+Native build required: yes
+
+Native build required: yes
+
+- Minor age signal: `enableAgeSignal` and `ageBracket` in `initialize`, `Janus.setAgeSignal`, the `AgeBracket` type, and `ConsentMethod.ageSignal` (`age_signal`) and `ConsentMethod.parentalConsent` (`parental_consent`). These pass through to the native SDKs, which opt GPC-flagged notices out for users under 16. Uses Janus iOS and Android SDK 1.4.2 and needs Fides 3.3.0 or later.
+- The Expo config plugin's `enableAgeSignal` option adds the `com.apple.developer.declared-age-range` entitlement on iOS and the Google Play Age Signals library on Android.
+- `useJanusWebView` pages get the bracket the native SDK applies as FidesJS's `fides_age_signal` option, and open pages are updated when it changes. `Janus.webViewConsent` adds `ageSignal`, and the new `ageSignalUpdated` event fires when it changes.
+- `useJanusWebView` pages also keep the notices the native SDK opted out for the age signal when they have no bracket, such as on a later launch before the age is known, without the page counting them as the user's choice.
+- `IABTCF_PolicyVersion` now matches the policy version encoded in the stored TC string (currently 5, for TCF v2.4 / Policies v5.0.b) instead of a fixed 4. It is no longer written when there is no TC string.
+
 ## 0.1.0 (2026-11-04)
 
 Native build required: yes
@@ -32,4 +44,3 @@ Native build required: yes
 - `webViewConsent` also returns `nonApplicableNoticeKeys`, the notices the current experience doesn't apply in the user's region. `useJanusWebView` leaves them out of the cookie it seeds, so in `include` mode a page gets no cookie until the user has actually chosen.
 - On Android, `useJanusWebView` writes the `fides_consent` cookie into the WebView's native cookie store before `ready` turns true, because `react-native-webview` can run the injected seed after the page's first script. It rewrites the cookie of every mounted page after a consent change and deletes it on `clearConsent`, so a reload is right from the cookie alone. iOS still seeds in the page. The new `writeWebViewCookie` and `clearWebViewCookie` native methods need a native build.
 - `useJanusWebView` sends each change to the app's consent into every page it has mounted, on iOS and Android, through the bridge's `UpdateConsent` message, so an open page updates without a reload and keeps the TC string. It rebuilds each page's seed too, so a reload starts from the new consent. After `clearConsent`, it deletes each page's consent cookie and reloads the page. Each page records in `sessionStorage` (`janus_app_consent_at`) when its newest app consent dates from, so a seed that runs late can't bring older consent back. The web view harness has `reloadPage` and `pageState` run steps.
-

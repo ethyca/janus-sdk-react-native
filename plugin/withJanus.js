@@ -19,6 +19,7 @@ function loadConfigPlugins() {
 const {
   WarningAggregator,
   createRunOncePlugin,
+  withAppBuildGradle,
   withDangerousMod,
   withInfoPlist,
   withProjectBuildGradle,
@@ -28,6 +29,8 @@ const pkg = require("../package.json");
 const {
   addJanusMavenRepo,
   addJanusPod,
+  applyAgeSignalEntitlement,
+  applyPlayAgeSignals,
   applyTrackingPermission,
 } = require("./nativeConfig");
 
@@ -60,14 +63,30 @@ function withJanusMavenRepo(config) {
   });
 }
 
+function withPlayAgeSignals(config, enableAgeSignal) {
+  return withAppBuildGradle(config, (modConfig) => {
+    modConfig.modResults.contents = applyPlayAgeSignals(
+      modConfig.modResults.contents,
+      enableAgeSignal,
+      modConfig.modResults.language,
+    );
+    return modConfig;
+  });
+}
+
 function withJanus(config, props = {}) {
   config = withJanusPodfile(config);
   config = withJanusMavenRepo(config);
+  config = withPlayAgeSignals(config, props.enableAgeSignal);
   const { ios, warning } = applyTrackingPermission(
     config,
     props.userTrackingPermission,
   );
   config = { ...config, ios };
+  config = {
+    ...config,
+    ios: applyAgeSignalEntitlement(config, props.enableAgeSignal),
+  };
   if (warning) {
     // Prebuild evaluates the config several times but runs mods once.
     config = withInfoPlist(config, (modConfig) => {

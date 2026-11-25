@@ -12,6 +12,7 @@ import {
 } from "./types";
 import type {
   ConsentMetadata,
+  AgeBracket,
   ConsentValues,
   JanusConfiguration,
   JanusEvent,
@@ -47,6 +48,8 @@ export function toNativeConfiguration(
       config.consentNonApplicableFlagMode ?? ConsentNonApplicableFlagMode.omit,
     enableAtt: config.enableAtt ?? false,
     enableBannerMode: config.enableBannerMode ?? false,
+    enableAgeSignal: config.enableAgeSignal ?? false,
+    ageBracket: config.ageBracket ?? null,
   };
 }
 
@@ -84,6 +87,7 @@ export function toWebViewConsent({
   fidesString,
   fidesUserDeviceId,
   nonApplicableNoticeKeys,
+  ageSignal,
   ...metadata
 }: NativeWebViewConsent): WebViewConsent {
   return {
@@ -92,6 +96,8 @@ export function toWebViewConsent({
     ...toConsentMetadata(metadata),
     fidesUserDeviceId,
     nonApplicableNoticeKeys,
+    // Native picks the bracket; FidesJS validates the value it's given.
+    ageSignal: (ageSignal ?? null) as AgeBracket | null,
   };
 }
 

@@ -100,6 +100,8 @@ public final class JanusSdkImpl: NSObject {
     consentNonApplicableFlagMode: String,
     enableAtt: Bool,
     enableBannerMode: Bool,
+    enableAgeSignal: Bool,
+    ageBracket: String?,
     resolve: @escaping Resolve,
     reject: @escaping Reject
   ) {
@@ -127,6 +129,14 @@ public final class JanusSdkImpl: NSObject {
       )
       return
     }
+    var bracket: AgeBracket?
+    if let ageBracket {
+      guard let parsed = AgeBracket(rawValue: ageBracket) else {
+        reject(ErrorCode.invalidArgs, "Unknown ageBracket \"\(ageBracket)\"", nil)
+        return
+      }
+      bracket = parsed
+    }
 
     let config = JanusConfiguration(
       apiHost: apiHost,
@@ -141,6 +151,8 @@ public final class JanusSdkImpl: NSObject {
       consentFlagType: flagType,
       consentNonApplicableFlagMode: nonApplicableFlagMode,
       enableATT: enableAtt,
+      enableAgeSignal: enableAgeSignal,
+      ageBracket: bracket,
       enableBannerMode: enableBannerMode
     )
     Janus.initialize(config: config) { success, error in
@@ -218,6 +230,7 @@ public final class JanusSdkImpl: NSObject {
     result["fidesString"] = Janus.fides_string
     result["fidesUserDeviceId"] = ConsentManager().getFidesUserDeviceId()
     result["nonApplicableNoticeKeys"] = Janus.currentExperience?.nonApplicablePrivacyNotices ?? []
+    result["ageSignal"] = Self.nullable(Janus.webViewAgeSignal?.rawValue)
     resolve(result)
   }
 
@@ -332,6 +345,16 @@ public final class JanusSdkImpl: NSObject {
   @objc
   public func setExternalId(_ externalId: String?, resolve: @escaping Resolve) {
     Janus.setExternalId(externalId)
+    resolve(nil)
+  }
+
+  @objc
+  public func setAgeSignal(_ ageBracket: String, resolve: @escaping Resolve, reject: @escaping Reject) {
+    guard let bracket = AgeBracket(rawValue: ageBracket) else {
+      reject(ErrorCode.invalidArgs, "Unknown ageBracket \"\(ageBracket)\"", nil)
+      return
+    }
+    Janus.setAgeSignal(bracket)
     resolve(nil)
   }
 
