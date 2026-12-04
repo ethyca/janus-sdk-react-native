@@ -42,6 +42,14 @@ export type NativeWebViewConsent = {
   fidesUserDeviceId: string;
   nonApplicableNoticeKeys: string[];
   ageSignal: string | null;
+  /** Whether the current experience is a TCF one, whose page builds the whole string. */
+  isTCFExperience: boolean;
+};
+
+/** `outcome` is one of the `ApplyConsentStringOutcome` values in `src/types.ts`. */
+export type NativeApplyConsentStringResult = {
+  outcome: string;
+  clampedNoticeKeys: string[];
 };
 
 export type NativeExperience = {
@@ -103,6 +111,8 @@ export interface Spec extends TurboModule {
 
   /** IAB TCF keys found in UserDefaults or the default SharedPreferences, to their stored values. */
   getIABTCFValues(): Promise<CodegenTypes.UnsafeObject>;
+  /** The `IABGPP_*` keys native `Janus.iabGPPValues` reports, to their stored values. */
+  getIABGPPValues(): Promise<CodegenTypes.UnsafeObject>;
   /** `IABUSPrivacy_String` from UserDefaults or the default SharedPreferences, or null when unset. */
   getUSPrivacyString(): Promise<string | null>;
 
@@ -114,6 +124,10 @@ export interface Spec extends TurboModule {
     consentMethod: string | null,
     saveToFides: boolean,
   ): Promise<void>;
+  /** Resolves once native has applied, or not applied, the string's GPP part. */
+  applyConsentString(
+    fidesString: string,
+  ): Promise<NativeApplyConsentStringResult>;
   setExternalId(externalId: string | null): Promise<void>;
   /** `ageBracket` is one of the `AgeBracket` values in `src/types.ts`. */
   setAgeSignal(ageBracket: string): Promise<void>;

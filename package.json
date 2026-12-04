@@ -1,6 +1,6 @@
 {
   "name": "@ethyca/janus-sdk-react-native",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "description": "Privacy consent management SDK for React Native applications, wrapping the native Janus SDKs for Android and iOS.",
   "main": "./lib/module/index.js",
@@ -22,6 +22,7 @@
     "*.podspec",
     "app.plugin.js",
     "plugin",
+    "ReactNativeImplementationGuide.md",
     "!ios/build",
     "!android/build",
     "!android/src/test",
@@ -87,8 +88,8 @@
     ]
   },
   "janusNative": {
-    "ios": "1.4.2",
-    "android": "1.4.2"
+    "ios": "1.5.0",
+    "android": "1.5.0"
   },
   "codegenConfig": {
     "name": "JanusSdkReactNativeSpec",

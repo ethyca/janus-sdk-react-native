@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.3.0 (2026-12-04)
+
+Native build required: yes
+
+Native build required: yes
+
+- Global Privacy Platform (GPP): in a US notice experience with GPP enabled, the native SDKs now write the IAB GPP string and the `IABGPP_*` keys (`IABGPP_HDR_Version`, `IABGPP_HDR_Sections`, `IABGPP_HDR_GppString`, `IABGPP_GppSID` and one `IABGPP_<id>_String` per section) to UserDefaults on iOS and the default SharedPreferences on Android, so native ad SDKs that read the IAB keys get the user's US choices. The keys are written after each change of choices and at launch for a user who has already chosen, never before the user's first choice. There is no SDK switch: the experience's GPP settings decide. TCF experiences are unchanged. Pins Janus iOS and Android SDK 1.5.0.
+- `Janus.getIABGPPValues()` returns the `IABGPP_*` keys on the device (the `IABGPPValues` type), and the new `gppKeysUpdated` event fires, with no detail, once Janus has written new keys, after the `experienceSelectionUpdated` or `consentUpdatedFromWebView` event of the change they encode. `setConsent` still resolves when the choices are stored: the keys, and the GPP part of the `fidesString` in `experienceSelectionUpdated`, are then absent (Janus removes them when the choices change), or already the new ones if the write finished first, so read them and refresh native ads on `gppKeysUpdated`. Register the listener before `initialize` and read `getIABGPPValues()` once after it: no event fires when the keys are already current, and keys Janus rewrites at launch arrive with the event shortly after.
+- `Janus.applyConsentString()` decodes the GPP part of a consent string from another source, such as another consent tool's `IABGPP_HDR_GppString`, and applies it to the notice choices with the `external_provider` consent method. It resolves with `{ outcome, clampedNoticeKeys }`: `outcome` is one of the `ApplyConsentStringOutcome` values (`applied`, `unchanged`, `discarded`, `invalid`, or `unknown` for an outcome this version doesn't know), and `clampedNoticeKeys` names the notices a consent lock kept from their decoded value. It applies to notice experiences only. `setConsent` never decodes a string.
+- **Behavior change:** outside a TCF experience, the fides string in `Janus.webViewConsent`, the cookie `useJanusWebView` seeds and the update message it sends have no GPP part, since each page's FidesJS builds its own GPP string from the consent. `Janus.fidesString` keeps the app's own string, GPP part included. The GPP part of a string passed to `setConsent` is not stored in a notice experience.
+- The app's GPP string always encodes Global Privacy Control as off, and fields that another tool set in an applied string but that no notice in the experience maps are not carried over.
+- `ReactNativeImplementationGuide.md`, a full implementation guide like the iOS, Android and Flutter ones, now ships with the package: installation, configuration, consent, events, web views, native ad SDKs, the Global Privacy Platform, the minor age signal and App Tracking Transparency. The README is now a short overview that links to it.
+- `experienceClosed` reports a TCF experience that never became usable: `closeMethod` is `load_failed` when the page failed to load or loaded without fides.js (the page comes from `privacyCenterHost`, or from `apiHost` when `privacyCenterHost` is empty, and that host must serve the Privacy Center), and `load_timeout` when nothing settled the load within 30 seconds. Before, iOS closed silently after 30 seconds and Android waited indefinitely.
+- Consent saves made with no `propertyId` configured reach Fides again. The native SDKs discarded them on the device before sending, so the choice was stored locally but Fides had no record of it, including automatic opt-outs for the age signal. A queued save that has to be discarded is now logged as a warning.
+
 ## 0.2.0 (2026-11-25)
 
 Native build required: yes

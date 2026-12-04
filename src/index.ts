@@ -2,6 +2,7 @@ import type { EmitterSubscription } from "react-native";
 
 import {
   NativeEventName,
+  toApplyConsentStringResult,
   toConsentMetadata,
   toDate,
   toJanusEvent,
@@ -15,9 +16,11 @@ import { syncMountedWebViews } from "./webview/useJanusWebView";
 import { ConsentMethod, LogLevel, USPrivacyCarryOverResult } from "./types";
 import type {
   AgeBracket,
+  ApplyConsentStringResult,
   CarryOverUSPrivacyOptOutOptions,
   ConsentMetadata,
   ConsentValues,
+  IABGPPValues,
   IABTCFValues,
   IPLocation,
   JanusConfiguration,
@@ -127,7 +130,10 @@ export const Janus = Object.freeze({
     );
   },
 
-  /** The Fides string representation of consent. */
+  /**
+   * The Fides string representation of consent: the app's own string, GPP part included. To seed
+   * a page, use `webViewConsent`, whose string leaves out the GPP part the page builds itself.
+   */
   get fidesString(): Promise<string> {
     return call((module) => module.getFidesString());
   },
@@ -135,6 +141,7 @@ export const Janus = Object.freeze({
   /**
    * The consent, Fides string, consent metadata and `fides_user_device_id` in one read,
    * for seeding a web view that runs FidesJS. Creates the device ID if none is stored.
+   * Outside a TCF experience the Fides string's GPP part is empty, since a page builds its own.
    * Before `initialize`, Android rejects with `UNEXPECTED_ERROR`, like the other consent getters,
    * while iOS resolves with whatever consent is stored and still creates the device ID.
    */
@@ -191,6 +198,18 @@ export const Janus = Object.freeze({
   getIABTCFValues(): Promise<IABTCFValues> {
     return call(
       async (module) => (await module.getIABTCFValues()) as IABTCFValues,
+    );
+  },
+
+  /**
+   * The IAB GPP values (such as `IABGPP_HDR_GppString`) on the device. In a notice experience
+   * with GPP enabled, Janus writes them once the user has chosen, and rewrites them after each
+   * change of choices; read them again on `gppKeysUpdated`. Empty when there are none. Android
+   * reports none before `initialize`.
+   */
+  getIABGPPValues(): Promise<IABGPPValues> {
+    return call(
+      async (module) => (await module.getIABGPPValues()) as IABGPPValues,
     );
   },
 
@@ -282,6 +301,24 @@ export const Janus = Object.freeze({
         consentMethod ?? null,
         saveToFides,
       ),
+    );
+  },
+
+  /**
+   * Applies the GPP part of a consent string from another source, such as a signed-in user's
+   * choice saved on the app's server or another consent tool's `IABGPP_HDR_GppString`, to the
+   * notice choices. Each notice the experience maps to a GPP field is set from the string,
+   * other notices keep their values, and the choices are saved with the `externalProvider`
+   * consent method. Janus then writes its own GPP string from the resulting choices.
+   *
+   * Pass only a string from a source the app trusts, and call this once rather than at every
+   * launch: each call overrides what the user has chosen since. `fidesString` is a Fides string
+   * (`TC,AC,GPP`) or a GPP string alone. Resolves with what was done once the string has been
+   * applied or not.
+   */
+  applyConsentString(fidesString: string): Promise<ApplyConsentStringResult> {
+    return call(async (module) =>
+      toApplyConsentStringResult(await module.applyConsentString(fidesString)),
     );
   },
 

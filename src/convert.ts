@@ -1,9 +1,11 @@
 import type {
+  NativeApplyConsentStringResult,
   NativeConsentMetadata,
   NativeJanusConfiguration,
   NativeWebViewConsent,
 } from "./NativeJanusSdk";
 import {
+  ApplyConsentStringOutcome,
   ConsentFlagType,
   ConsentMethod,
   ConsentNonApplicableFlagMode,
@@ -11,6 +13,7 @@ import {
   LogLevel,
 } from "./types";
 import type {
+  ApplyConsentStringResult,
   ConsentMetadata,
   AgeBracket,
   ConsentValues,
@@ -28,6 +31,9 @@ export const NativeEventName = {
 const EVENT_TYPES = new Set<string>(Object.values(JanusEventType));
 const CONSENT_METHODS = new Set<string>(Object.values(ConsentMethod));
 const LOG_LEVELS = new Set<string>(Object.values(LogLevel));
+const APPLY_CONSENT_STRING_OUTCOMES = new Set<string>(
+  Object.values(ApplyConsentStringOutcome),
+);
 
 /** Fills in the defaults for every configuration field left out. */
 export function toNativeConfiguration(
@@ -82,22 +88,54 @@ export function toConsentMetadata(
   };
 }
 
+const GPP_PART = 2;
+
+/**
+ * The Fides string as given to a page. Outside a TCF experience a page builds its own GPP part,
+ * so Janus's is emptied and the other parts are kept, as the native SDKs do for their own web
+ * views. A TCF page built the whole string, so it is given as it is.
+ */
+export function fidesStringForPage(
+  fidesString: string,
+  isTCFExperience: boolean,
+): string {
+  const parts = fidesString.split(",");
+  if (isTCFExperience || !parts[GPP_PART]) {
+    return fidesString;
+  }
+  parts[GPP_PART] = "";
+  return parts.every((part) => part === "") ? "" : parts.join(",");
+}
+
 export function toWebViewConsent({
   consent,
   fidesString,
   fidesUserDeviceId,
   nonApplicableNoticeKeys,
   ageSignal,
+  isTCFExperience,
   ...metadata
 }: NativeWebViewConsent): WebViewConsent {
   return {
     consent: consent as ConsentValues,
-    fidesString,
+    fidesString: fidesStringForPage(fidesString, isTCFExperience),
     ...toConsentMetadata(metadata),
     fidesUserDeviceId,
     nonApplicableNoticeKeys,
     // Native picks the bracket; FidesJS validates the value it's given.
     ageSignal: (ageSignal ?? null) as AgeBracket | null,
+  };
+}
+
+export function toApplyConsentStringResult({
+  outcome,
+  clampedNoticeKeys,
+}: NativeApplyConsentStringResult): ApplyConsentStringResult {
+  return {
+    outcome: APPLY_CONSENT_STRING_OUTCOMES.has(outcome)
+      ? (outcome as ApplyConsentStringOutcome)
+      : ApplyConsentStringOutcome.unknown,
+    clampedNoticeKeys,
   };
 }
 

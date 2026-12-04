@@ -170,6 +170,11 @@ static void (^rejecter(RCTPromiseRejectBlock reject))(NSString *, NSString *, NS
   [_impl getIABTCFValuesWithResolve:resolve];
 }
 
+- (void)getIABGPPValues:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject
+{
+  [_impl getIABGPPValuesWithResolve:resolve];
+}
+
 - (void)getUSPrivacyString:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject
 {
   [_impl getUSPrivacyStringWithResolve:resolve];
@@ -195,6 +200,13 @@ static void (^rejecter(RCTPromiseRejectBlock reject))(NSString *, NSString *, NS
                   saveToFides:saveToFides
                       resolve:resolve
                        reject:rejecter(reject)];
+}
+
+- (void)applyConsentString:(NSString *)fidesString
+                   resolve:(RCTPromiseResolveBlock)resolve
+                    reject:(RCTPromiseRejectBlock)reject
+{
+  [_impl applyConsentString:fidesString resolve:resolve];
 }
 
 - (void)setExternalId:(NSString *_Nullable)externalId

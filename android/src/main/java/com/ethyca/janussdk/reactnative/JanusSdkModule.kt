@@ -3,6 +3,7 @@ package com.ethyca.janussdk.reactnative
 import android.content.Context
 import android.net.Uri
 import android.webkit.CookieManager
+import com.ethyca.janussdk.android.ApplyConsentStringResult
 import com.ethyca.janussdk.android.Janus
 import com.ethyca.janussdk.android.JanusConfiguration
 import com.ethyca.janussdk.android.JanusLogger
@@ -30,6 +31,15 @@ import java.util.TimeZone
 import java.util.UUID
 
 internal fun parseAgeBracket(value: String): AgeBracket? = AgeBracket.values().find { it.value == value }
+
+// Outcome names must match `ApplyConsentStringOutcome` in src/types.ts.
+internal fun applyConsentStringOutcome(result: ApplyConsentStringResult): Pair<String, List<String>> =
+  when (result) {
+    is ApplyConsentStringResult.Applied -> "applied" to result.clampedNoticeKeys
+    ApplyConsentStringResult.Unchanged -> "unchanged" to emptyList()
+    ApplyConsentStringResult.Discarded -> "discarded" to emptyList()
+    ApplyConsentStringResult.Invalid -> "invalid" to emptyList()
+  }
 
 /** Calls the native Janus SDK. Every call runs on the UI thread, where the SDK shows its UI. */
 class JanusSdkModule(reactContext: ReactApplicationContext) : NativeJanusSdkSpec(reactContext) {
@@ -182,6 +192,7 @@ class JanusSdkModule(reactContext: ReactApplicationContext) : NativeJanusSdkSpec
             Arguments.fromList(Janus.currentExperience?.nonApplicablePrivacyNotices.orEmpty()),
           )
           putString("ageSignal", Janus.webViewAgeSignal?.value)
+          putBoolean("isTCFExperience", Janus.isTCFExperience)
         },
       )
     }
@@ -321,6 +332,10 @@ class JanusSdkModule(reactContext: ReactApplicationContext) : NativeJanusSdkSpec
     }
   }
 
+  override fun getIABGPPValues(promise: Promise) {
+    onUiThread(promise) { promise.resolve(toWritableMap(Janus.iabGPPValues)) }
+  }
+
   // Per the IAB CCPA compliance mechanism, apps store the string in the default SharedPreferences.
   override fun getUSPrivacyString(promise: Promise) {
     onUiThread(promise) {
@@ -364,6 +379,20 @@ class JanusSdkModule(reactContext: ReactApplicationContext) : NativeJanusSdkSpec
     onUiThread(promise) {
       Janus.setConsent(booleans, fidesString, method, saveToFides)
       promise.resolve(null)
+    }
+  }
+
+  override fun applyConsentString(fidesString: String, promise: Promise) {
+    onUiThread(promise) {
+      Janus.applyConsentString(fidesString) { result ->
+        val (outcome, clampedNoticeKeys) = applyConsentStringOutcome(result)
+        promise.resolve(
+          Arguments.createMap().apply {
+            putString("outcome", outcome)
+            putArray("clampedNoticeKeys", Arguments.fromList(clampedNoticeKeys))
+          },
+        )
+      }
     }
   }
 

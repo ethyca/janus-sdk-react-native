@@ -231,6 +231,7 @@ public final class JanusSdkImpl: NSObject {
     result["fidesUserDeviceId"] = ConsentManager().getFidesUserDeviceId()
     result["nonApplicableNoticeKeys"] = Janus.currentExperience?.nonApplicablePrivacyNotices ?? []
     result["ageSignal"] = Self.nullable(Janus.webViewAgeSignal?.rawValue)
+    result["isTCFExperience"] = Janus.isTCFExperience
     resolve(result)
   }
 
@@ -295,6 +296,11 @@ public final class JanusSdkImpl: NSObject {
     resolve(values)
   }
 
+  @objc
+  public func getIABGPPValues(resolve: @escaping Resolve) {
+    resolve(Janus.iabGPPValues)
+  }
+
   // Per the IAB CCPA compliance mechanism, apps store the string in the standard UserDefaults.
   @objc
   public func getUSPrivacyString(resolve: @escaping Resolve) {
@@ -340,6 +346,27 @@ public final class JanusSdkImpl: NSObject {
       saveToFides: saveToFides
     )
     resolve(nil)
+  }
+
+  @objc
+  public func applyConsentString(_ fidesString: String, resolve: @escaping Resolve) {
+    Janus.applyConsentString(fidesString) { result in
+      resolve(Self.applyConsentStringResult(result))
+    }
+  }
+
+  // Outcome names must match `ApplyConsentStringOutcome` in src/types.ts.
+  static func applyConsentStringResult(_ result: ApplyConsentStringResult) -> [String: Any] {
+    switch result {
+    case let .applied(clampedNoticeKeys):
+      return ["outcome": "applied", "clampedNoticeKeys": clampedNoticeKeys]
+    case .unchanged:
+      return ["outcome": "unchanged", "clampedNoticeKeys": [String]()]
+    case .discarded:
+      return ["outcome": "discarded", "clampedNoticeKeys": [String]()]
+    case .invalid:
+      return ["outcome": "invalid", "clampedNoticeKeys": [String]()]
+    }
   }
 
   @objc

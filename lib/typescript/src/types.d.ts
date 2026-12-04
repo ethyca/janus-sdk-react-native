@@ -57,11 +57,19 @@ export declare const JanusEventType: {
     readonly experienceShown: "experienceShown";
     /** The user interacted with the privacy experience. Detail: `interaction`, notice keys to values. */
     readonly experienceInteraction: "experienceInteraction";
-    /** The privacy experience was closed. Detail: `closeMethod`. */
+    /**
+     * The privacy experience was closed. Detail: `closeMethod`. A TCF experience that never
+     * became usable reports `load_failed` (the page failed to load, or loaded without fides.js)
+     * or `load_timeout` (nothing settled the load within 30 seconds).
+     */
     readonly experienceClosed: "experienceClosed";
     /** The user's selection is being saved. Detail: `consent`, the values being saved. */
     readonly experienceSelectionUpdating: "experienceSelectionUpdating";
-    /** The user's selection has been saved. Detail: `consent` and `fidesString`, as now stored. */
+    /**
+     * The user's selection has been saved. Detail: `consent` and `fidesString`, as now stored.
+     * `fidesString` is the app's own string; seed pages from `Janus.webViewConsent` or
+     * `useJanusWebView` instead, since a page builds its own GPP part.
+     */
     readonly experienceSelectionUpdated: "experienceSelectionUpdated";
     /** Fides is initializing in a web view. */
     readonly webviewFidesInitializing: "webviewFidesInitializing";
@@ -84,6 +92,12 @@ export declare const JanusEventType: {
      * `Janus.webViewConsent`.
      */
     readonly ageSignalUpdated: "ageSignalUpdated";
+    /**
+     * Janus wrote new `IABGPP_*` keys, after the `experienceSelectionUpdated` or
+     * `consentUpdatedFromWebView` event of the change they encode. No detail: read
+     * `Janus.getIABGPPValues()` or `Janus.fidesString`. Never fires in a TCF experience.
+     */
+    readonly gppKeysUpdated: "gppKeysUpdated";
     /** An event type this version of the package doesn't know about. */
     readonly unknown: "unknown";
 };
@@ -199,6 +213,37 @@ export interface IPLocation {
 }
 /** IAB TCF keys (such as `IABTCF_TCString`) to the values stored on the device. */
 export type IABTCFValues = Record<string, string | number>;
+/** IAB GPP keys (such as `IABGPP_HDR_GppString`) to the values stored on the device. */
+export type IABGPPValues = Record<string, string | number>;
+/** What `Janus.applyConsentString` did with a string. */
+export declare const ApplyConsentStringOutcome: {
+    /**
+     * The decoded choices were stored. `clampedNoticeKeys` names the notices stored other than
+     * as decoded, such as an opt-in the age signal kept opted out.
+     */
+    readonly applied: "applied";
+    /** The decoded choices equal stored consent, so nothing was stored. */
+    readonly unchanged: "unchanged";
+    /**
+     * Nothing was stored: a decision, a clear or a new experience came while the string was
+     * decoded, or the consent engine failed or was unavailable. A dismissed banner is not a
+     * decision, so the implied consent it stores does not discard the string.
+     */
+    readonly discarded: "discarded";
+    /**
+     * Nothing was stored: the string has no GPP part this experience can read, or no notice
+     * experience is loaded.
+     */
+    readonly invalid: "invalid";
+    /** An outcome this version of the package doesn't know about. */
+    readonly unknown: "unknown";
+};
+export type ApplyConsentStringOutcome = (typeof ApplyConsentStringOutcome)[keyof typeof ApplyConsentStringOutcome];
+export interface ApplyConsentStringResult {
+    outcome: ApplyConsentStringOutcome;
+    /** The notices whose decoded value wasn't stored as decoded. Empty unless `applied`. */
+    clampedNoticeKeys: string[];
+}
 export interface SetConsentOptions {
     /** Notice keys to consent values. */
     values: Record<string, boolean>;
