@@ -1,12 +1,17 @@
 import type { AgeBracket, ConsentValues, WebViewConsent } from "../types.js";
 /** The consent the user chose, without the notices Janus only reports because they don't apply. */
 export declare function chosenConsent(snapshot: WebViewConsent): ConsentValues;
+/** The identity a page was seeded with, to tell when the device ID or the linked ID changes. */
+export declare function pageIdentityKey(snapshot: WebViewConsent): string;
 /**
  * The `fides_consent` cookie FidesJS would have saved for the app's consent, or null when the
- * user hasn't given any, so the page has no cookie at all.
+ * user hasn't given any.
  */
 export declare function consentCookie(snapshot: WebViewConsent, now?: Date): Record<string, unknown> | null;
-/** `consentCookie` as the cookie's value, encoded as FidesJS writes it. */
+/**
+ * The cookie a page starts from, encoded as FidesJS writes it: `consentCookie`, or with no
+ * consent on a linked device, one with only the identity. Null when the page gets no cookie.
+ */
 export declare function encodedConsentCookie(snapshot: WebViewConsent): string | null;
 /**
  * Page script. It deletes every fides_consent cookie the page can see, then writes
@@ -31,11 +36,17 @@ export declare function installAgeSignalScript(signal: AgeBracket | null): strin
  * themselves. A seeded URL with no host trusts every frame.
  */
 export declare function isOnSeededSite(frameUrl: string | undefined, seededUrl: string): boolean;
+export declare function onlyOnSiteOf(url: string, script: string): string;
 /**
  * The page's `sessionStorage` key for when the newest app consent it holds was given, in
  * milliseconds. A push or a reset sets it.
  */
 export declare const PAGE_CONSENT_AT_KEY = "janus_app_consent_at";
+/**
+ * The page's `sessionStorage` key for the identity the app last gave it, as
+ * `{ identity: pageIdentityKey, at: milliseconds }`. A push, a reset or a restart sets it.
+ */
+export declare const PAGE_IDENTITY_KEY = "janus_app_identity";
 /**
  * The notices the app holds off without the user having saved a choice, which are Janus's own
  * opt-outs, such as the age signal's. The cookie carries only a saved choice, and without a

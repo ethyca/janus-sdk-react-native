@@ -18,7 +18,7 @@ export declare function toConsentMetadata(metadata: NativeConsentMetadata): Cons
  * views. A TCF page built the whole string, so it is given as it is.
  */
 export declare function fidesStringForPage(fidesString: string, isTCFExperience: boolean): string;
-export declare function toWebViewConsent({ consent, fidesString, fidesUserDeviceId, nonApplicableNoticeKeys, ageSignal, isTCFExperience, ...metadata }: NativeWebViewConsent): WebViewConsent;
+export declare function toWebViewConsent({ consent, fidesString, fidesUserDeviceId, linkedExternalId, nonApplicableNoticeKeys, ageSignal, isTCFExperience, ...metadata }: NativeWebViewConsent): WebViewConsent;
 export declare function toApplyConsentStringResult({ outcome, clampedNoticeKeys, }: NativeApplyConsentStringResult): ApplyConsentStringResult;
 /** Maps an event type string to a `JanusEventType`, or `unknown` if it isn't one. */
 export declare function parseJanusEventType(value: unknown): JanusEventType;

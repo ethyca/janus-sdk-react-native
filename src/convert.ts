@@ -56,6 +56,7 @@ export function toNativeConfiguration(
     enableBannerMode: config.enableBannerMode ?? false,
     enableAgeSignal: config.enableAgeSignal ?? false,
     ageBracket: config.ageBracket ?? null,
+    consentSync: config.consentSync ?? false,
   };
 }
 
@@ -85,6 +86,7 @@ export function toConsentMetadata(
     updatedAt: toDate(metadata.updatedAt),
     consentMethod: toConsentMethod(metadata.consentMethod),
     versionHash: metadata.versionHash || null,
+    consentChangedAt: toDate(metadata.consentChangedAt),
   };
 }
 
@@ -111,6 +113,7 @@ export function toWebViewConsent({
   consent,
   fidesString,
   fidesUserDeviceId,
+  linkedExternalId,
   nonApplicableNoticeKeys,
   ageSignal,
   isTCFExperience,
@@ -121,6 +124,7 @@ export function toWebViewConsent({
     fidesString: fidesStringForPage(fidesString, isTCFExperience),
     ...toConsentMetadata(metadata),
     fidesUserDeviceId,
+    linkedExternalId: linkedExternalId || null,
     nonApplicableNoticeKeys,
     // Native picks the bracket; FidesJS validates the value it's given.
     ageSignal: (ageSignal ?? null) as AgeBracket | null,

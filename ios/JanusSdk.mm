@@ -88,6 +88,7 @@ static void (^rejecter(RCTPromiseRejectBlock reject))(NSString *, NSString *, NS
               enableBannerMode:config.enableBannerMode()
                enableAgeSignal:config.enableAgeSignal()
                     ageBracket:config.ageBracket()
+                   consentSync:config.consentSync()
                        resolve:resolve
                         reject:rejecter(reject)];
 }
@@ -210,10 +211,16 @@ static void (^rejecter(RCTPromiseRejectBlock reject))(NSString *, NSString *, NS
 }
 
 - (void)setExternalId:(NSString *_Nullable)externalId
+          fidesString:(NSString *_Nullable)fidesString
               resolve:(RCTPromiseResolveBlock)resolve
                reject:(RCTPromiseRejectBlock)reject
 {
-  [_impl setExternalId:externalId resolve:resolve];
+  [_impl setExternalId:externalId fidesString:fidesString resolve:resolve];
+}
+
+- (void)clearIdentity:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject
+{
+  [_impl clearIdentityWithResolve:resolve];
 }
 
 - (void)setAgeSignal:(NSString *)ageBracket

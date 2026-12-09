@@ -102,6 +102,7 @@ public final class JanusSdkImpl: NSObject {
     enableBannerMode: Bool,
     enableAgeSignal: Bool,
     ageBracket: String?,
+    consentSync: Bool,
     resolve: @escaping Resolve,
     reject: @escaping Reject
   ) {
@@ -153,7 +154,8 @@ public final class JanusSdkImpl: NSObject {
       enableATT: enableAtt,
       enableAgeSignal: enableAgeSignal,
       ageBracket: bracket,
-      enableBannerMode: enableBannerMode
+      enableBannerMode: enableBannerMode,
+      consentSync: consentSync
     )
     Janus.initialize(config: config) { success, error in
       if success {
@@ -213,6 +215,7 @@ public final class JanusSdkImpl: NSObject {
       "updatedAt": isoString(metadata.updatedAt),
       "consentMethod": nullable(hasConsent ? metadata.consentMethod : nil),
       "versionHash": nullable(metadata.versionHash.isEmpty ? nil : metadata.versionHash),
+      "consentChangedAt": isoString(metadata.consentChangedAt),
     ]
   }
 
@@ -229,6 +232,7 @@ public final class JanusSdkImpl: NSObject {
     result["consent"] = Janus.consent
     result["fidesString"] = Janus.fides_string
     result["fidesUserDeviceId"] = ConsentManager().getFidesUserDeviceId()
+    result["linkedExternalId"] = Self.nullable(Janus.linkedExternalId)
     result["nonApplicableNoticeKeys"] = Janus.currentExperience?.nonApplicablePrivacyNotices ?? []
     result["ageSignal"] = Self.nullable(Janus.webViewAgeSignal?.rawValue)
     result["isTCFExperience"] = Janus.isTCFExperience
@@ -369,9 +373,16 @@ public final class JanusSdkImpl: NSObject {
     }
   }
 
+  // On the main queue, so with consent sync on native links before this resolves.
   @objc
-  public func setExternalId(_ externalId: String?, resolve: @escaping Resolve) {
-    Janus.setExternalId(externalId)
+  public func setExternalId(_ externalId: String?, fidesString: String?, resolve: @escaping Resolve) {
+    Janus.setExternalId(externalId, fidesString: fidesString)
+    resolve(nil)
+  }
+
+  @objc
+  public func clearIdentity(resolve: @escaping Resolve) {
+    Janus.clearIdentity()
     resolve(nil)
   }
 

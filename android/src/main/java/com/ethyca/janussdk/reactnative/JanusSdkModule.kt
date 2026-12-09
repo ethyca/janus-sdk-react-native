@@ -117,6 +117,7 @@ class JanusSdkModule(reactContext: ReactApplicationContext) : NativeJanusSdkSpec
       .enableBannerMode(config.getBoolean("enableBannerMode"))
       .enableAgeSignal(config.getBoolean("enableAgeSignal"))
       .ageBracket(ageBracket)
+      .consentSync(config.getBoolean("consentSync"))
       .build()
 
     onUiThread(promise) {
@@ -187,6 +188,7 @@ class JanusSdkModule(reactContext: ReactApplicationContext) : NativeJanusSdkSpec
           putMap("consent", toWritableMap(Janus.consent))
           putString("fidesString", Janus.fidesString)
           putString("fidesUserDeviceId", fidesUserDeviceId())
+          putString("linkedExternalId", Janus.linkedExternalId)
           putArray(
             "nonApplicableNoticeKeys",
             Arguments.fromList(Janus.currentExperience?.nonApplicablePrivacyNotices.orEmpty()),
@@ -396,9 +398,16 @@ class JanusSdkModule(reactContext: ReactApplicationContext) : NativeJanusSdkSpec
     }
   }
 
-  override fun setExternalId(externalId: String?, promise: Promise) {
+  override fun setExternalId(externalId: String?, fidesString: String?, promise: Promise) {
     onUiThread(promise) {
-      Janus.setExternalId(externalId)
+      Janus.setExternalId(externalId, fidesString)
+      promise.resolve(null)
+    }
+  }
+
+  override fun clearIdentity(promise: Promise) {
+    onUiThread(promise) {
+      Janus.clearIdentity()
       promise.resolve(null)
     }
   }
@@ -542,6 +551,7 @@ class JanusSdkModule(reactContext: ReactApplicationContext) : NativeJanusSdkSpec
         putString("updatedAt", isoString(metadata.updatedAt))
         putString("consentMethod", if (hasConsent) metadata.consentMethod.value else null)
         putString("versionHash", metadata.versionHash.ifEmpty { null })
+        putString("consentChangedAt", isoString(metadata.consentChangedAt))
       }
     }
 

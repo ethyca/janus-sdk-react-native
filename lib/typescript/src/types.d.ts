@@ -93,9 +93,9 @@ export declare const JanusEventType: {
      */
     readonly ageSignalUpdated: "ageSignalUpdated";
     /**
-     * Janus wrote new `IABGPP_*` keys, after the `experienceSelectionUpdated` or
-     * `consentUpdatedFromWebView` event of the change they encode. No detail: read
-     * `Janus.getIABGPPValues()` or `Janus.fidesString`. Never fires in a TCF experience.
+     * Janus wrote new `IABGPP_*` keys. It fires whenever Janus writes them, including at
+     * launch and, with Enable TC string on in the GPP settings, in a TCF experience. No
+     * detail: read `Janus.getIABGPPValues()` or `Janus.fidesString`.
      */
     readonly gppKeysUpdated: "gppKeysUpdated";
     /** An event type this version of the package doesn't know about. */
@@ -156,6 +156,12 @@ export interface JanusConfiguration {
     enableAgeSignal?: boolean;
     /** An age bracket the app already knows; it takes precedence over the app store signal. */
     ageBracket?: AgeBracket | null;
+    /**
+     * Whether a signed-in person's notice choices sync across their devices and the web, as
+     * FidesJS does with `fides_consent_sync`. With it on, `setExternalId` links the device to the
+     * person and `clearIdentity` starts it again at sign-out. Defaults to false.
+     */
+    consentSync?: boolean;
 }
 /**
  * Notice keys to consent values. Values are booleans, or consent mechanism strings
@@ -171,6 +177,11 @@ export interface ConsentMetadata {
     consentMethod: ConsentMethod | null;
     /** The version hash of the experience the consent was given against. */
     versionHash: string | null;
+    /**
+     * When the person last made a choice (accept, reject, save or acknowledge), or null. Set only
+     * with `consentSync` on.
+     */
+    consentChangedAt: Date | null;
 }
 /** Everything a web view running FidesJS needs to start from the app's consent. */
 export interface WebViewConsent extends ConsentMetadata {
@@ -182,6 +193,11 @@ export interface WebViewConsent extends ConsentMetadata {
      * none is stored, and replaces it once it's a year old.
      */
     fidesUserDeviceId: string;
+    /**
+     * The external ID the device's consent is linked to, which a page gets as its `external_id`,
+     * or null with `consentSync` off or nothing linked.
+     */
+    linkedExternalId: string | null;
     /**
      * The notices the current experience doesn't apply in this region. With
      * `consentNonApplicableFlagMode: "include"`, `consent` reports these as given although the user

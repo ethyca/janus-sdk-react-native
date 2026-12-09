@@ -15,9 +15,27 @@ export function chosenConsent(snapshot: WebViewConsent): ConsentValues {
   );
 }
 
+// The identity a page saves under: the app's device ID, and the person while the device is linked.
+function pageIdentity(snapshot: WebViewConsent): Record<string, string> {
+  return snapshot.linkedExternalId
+    ? {
+        fides_user_device_id: snapshot.fidesUserDeviceId,
+        external_id: snapshot.linkedExternalId,
+      }
+    : { fides_user_device_id: snapshot.fidesUserDeviceId };
+}
+
+/** The identity a page was seeded with, to tell when the device ID or the linked ID changes. */
+export function pageIdentityKey(snapshot: WebViewConsent): string {
+  return JSON.stringify([
+    snapshot.fidesUserDeviceId,
+    snapshot.linkedExternalId,
+  ]);
+}
+
 /**
  * The `fides_consent` cookie FidesJS would have saved for the app's consent, or null when the
- * user hasn't given any, so the page has no cookie at all.
+ * user hasn't given any.
  */
 export function consentCookie(
   snapshot: WebViewConsent,
@@ -43,7 +61,7 @@ export function consentCookie(
     fides_meta: fidesMeta,
     fides_string: snapshot.fidesString,
     tcf_consent: {},
-    identity: { fides_user_device_id: snapshot.fidesUserDeviceId },
+    identity: pageIdentity(snapshot),
   };
   if (snapshot.versionHash) {
     cookie.tcf_version_hash = snapshot.versionHash;
@@ -51,9 +69,35 @@ export function consentCookie(
   return cookie;
 }
 
-/** `consentCookie` as the cookie's value, encoded as FidesJS writes it. */
+/**
+ * The cookie FidesJS would have made for a linked device with no consent: no choices, so the
+ * page still shows its experience, but saves go under the person. Null when the device isn't
+ * linked, so the page makes its own identity as it would without the app.
+ */
+function identityCookie(
+  snapshot: WebViewConsent,
+): Record<string, unknown> | null {
+  if (!snapshot.linkedExternalId) {
+    return null;
+  }
+  return {
+    consent: {},
+    fides_meta: {
+      version: COOKIE_VERSION,
+      createdAt: new Date().toISOString(),
+      updatedAt: "",
+    },
+    tcf_consent: {},
+    identity: pageIdentity(snapshot),
+  };
+}
+
+/**
+ * The cookie a page starts from, encoded as FidesJS writes it: `consentCookie`, or with no
+ * consent on a linked device, one with only the identity. Null when the page gets no cookie.
+ */
 export function encodedConsentCookie(snapshot: WebViewConsent): string | null {
-  const cookie = consentCookie(snapshot);
+  const cookie = consentCookie(snapshot) ?? identityCookie(snapshot);
   return cookie ? encodeURIComponent(JSON.stringify(cookie)) : null;
 }
 
@@ -248,7 +292,7 @@ export function isOnSeededSite(
 // another subdomain is still seeded but a link to another site isn't. The browser knows the
 // public suffixes: the broadest domain that accepts a test cookie is the page's site.
 // Localhost and IP hosts match only themselves. The script's `true;` is repeated after it.
-function onlyOnSiteOf(url: string, script: string): string {
+export function onlyOnSiteOf(url: string, script: string): string {
   const host = URL_HOST.exec(url)?.[1];
   if (!host) {
     return script;
@@ -283,19 +327,39 @@ true;`;
  */
 export const PAGE_CONSENT_AT_KEY = "janus_app_consent_at";
 
-// Runs `script` unless the page already holds app consent newer than `updatedAt`. Both sides are
-// device-clock milliseconds, and the strict `>` lets a re-seed of an unchanged snapshot run. A reload can
-// start before the WebView has the seed rebuilt for the newest consent, and the older seed
-// mustn't replace what the page was given since.
-function unlessPageIsNewer(updatedAt: Date | null, script: string): string {
+/**
+ * The page's `sessionStorage` key for the identity the app last gave it, as
+ * `{ identity: pageIdentityKey, at: milliseconds }`. A push, a reset or a restart sets it.
+ */
+export const PAGE_IDENTITY_KEY = "janus_app_identity";
+
+// Runs `script` unless the page already holds something newer from the app. Both sides are
+// device-clock milliseconds. A reload can start before the WebView has the seed rebuilt for the
+// newest consent, and the older seed mustn't replace what the page was given since. For the same
+// identity, that is consent newer than `updatedAt`, and the strict `>` lets a re-seed of an
+// unchanged snapshot run. For another identity it is one given no earlier than this seed was built: a
+// sign-out leaves no consent time to compare, and a page that missed its restart, such as one
+// on another site at the time, must still start from the new person's seed. A clock set back
+// between a restart and a later seed build makes the comparison skip that seed. When the seed
+// runs it records this identity, so the page doesn't stay on the other-identity branch.
+function unlessPageIsNewer(snapshot: WebViewConsent, script: string): string {
   return `if (!(function () {
   try {
-    return Number(window.sessionStorage.getItem(${JSON.stringify(PAGE_CONSENT_AT_KEY)})) > ${updatedAt?.getTime() ?? 0};
+    var page = JSON.parse(window.sessionStorage.getItem(${JSON.stringify(PAGE_IDENTITY_KEY)}));
+    if (page && page.identity !== ${JSON.stringify(pageIdentityKey(snapshot))}) {
+      return page.at >= ${Date.now()};
+    }
+    return Number(window.sessionStorage.getItem(${JSON.stringify(PAGE_CONSENT_AT_KEY)})) > ${snapshot.updatedAt?.getTime() ?? 0};
   } catch (error) {
     return false;
   }
 })()) {
 ${script}
+  try {
+    window.sessionStorage.setItem(${JSON.stringify(PAGE_IDENTITY_KEY)}, JSON.stringify({ identity: ${JSON.stringify(pageIdentityKey(snapshot))}, at: Date.now() }));
+  } catch (error) {
+    // Without storage the page can't tell which identity it holds.
+  }
 }`;
 }
 
@@ -447,10 +511,7 @@ export function seedScript(
   const parts: string[] = [];
   if (snapshot) {
     parts.push(
-      unlessPageIsNewer(
-        snapshot.updatedAt,
-        cookieScript(encodedConsentCookie(snapshot)),
-      ),
+      unlessPageIsNewer(snapshot, cookieScript(encodedConsentCookie(snapshot))),
     );
   }
   if (disablePageSaves) {

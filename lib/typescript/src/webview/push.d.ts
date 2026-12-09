@@ -8,15 +8,18 @@ import type { PageResetState } from "./seed.js";
  */
 export declare function updateConsentScript(snapshot: WebViewConsent): string;
 /**
- * The script for `injectJavaScript` that resets a page once the app's consent is cleared: it
- * deletes the page's consent cookie and reloads the page, which then starts with no consent.
- * The bridge's `UpdateConsent` can't do this, because the page merges it into its own consent,
- * and neither can `Fides.init()`, which rebuilds the TC string from the experience in memory.
- * Given `state`, the reloaded page starts from that age bracket and those unsaved opt-outs even
- * if the WebView still has the seed from before the change. A page without the bridge, such as
- * another site the user went on to, is left alone and the app is told.
+ * The script for `injectJavaScript` that starts a page again from `snapshot`, once the app's
+ * consent is cleared or its identity (the device ID or the linked external ID) changes, as at
+ * sign-in, an account switch or sign-out. The page gets `snapshot`'s cookie, or none when it
+ * holds neither consent nor a linked ID, and reloads. The bridge's `UpdateConsent` can't do
+ * this: the page merges it into its own consent, FidesJS keeps the identity in memory, and
+ * `Fides.init()` rebuilds the TC string from the experience in memory. The reloaded page starts
+ * from `state`'s age bracket and unsaved opt-outs even if the WebView still has the seed from
+ * before the change. A page without the bridge is left alone and the app is told, and a page on
+ * another site than the one seeded is left alone without a word; its next load on the seeded site
+ * takes the rebuilt seed.
  */
-export declare function resetConsentScript(state?: PageResetState): string;
+export declare function restartPageScript(snapshot: WebViewConsent, state: PageResetState): string;
 /**
  * The script for `injectJavaScript` that gives an open page a new age bracket. A page that
  * already has the age signal script updates it, re-initializing FidesJS only for a new value;

@@ -83,7 +83,7 @@ A changed message applies on the next `npx expo prebuild`; you don't need `--cle
 Without the Expo config plugin, point CocoaPods at the native SDK yourself. The pod depends on the native `JanusSDK` pod, which isn't published to CocoaPods trunk, so your app's `ios/Podfile` has to name its published podspec. Without that line, `pod install` fails with:
 
 ```
-[!] Unable to find a specification for `JanusSDK (= 1.5.0)` depended upon by `JanusSdkReactNative`
+[!] Unable to find a specification for `JanusSDK (= 1.6.0)` depended upon by `JanusSdkReactNative`
 ```
 
 The pod pins an exact `JanusSDK` version, so read it from the installed package rather than copying the number. That way the line keeps working when you upgrade to a release that pins a newer native SDK:
@@ -131,8 +131,8 @@ Each release of this package pins native SDK versions in the `janusNative` field
 
 ```json
 "janusNative": {
-  "ios": "1.5.0",
-  "android": "1.5.0"
+  "ios": "1.6.0",
+  "android": "1.6.0"
 }
 ```
 
@@ -454,6 +454,32 @@ await Janus.setExternalId("auth0|abc123");
 await Janus.setExternalId(null);
 ```
 
+### Sync consent on login
+
+With `consentSync` on, Janus keeps a signed-in person's notice choices the same across their devices and the web, the same way FidesJS does with `fides_consent_sync`. It is off by default, and with it off Janus behaves as before. It needs Janus iOS and Android SDK 1.6.0, which this version pins.
+
+```ts
+await Janus.initialize({ apiHost, propertyId, consentSync: true });
+```
+
+When the person signs in, pass their ID and, if your backend has one, the `fides_string` it read for them from Fides' `current-privacy-preferences`:
+
+```ts
+await Janus.setExternalId("user-123", stringFromYourBackend);
+```
+
+The first call that links the device to that ID does two things. First, it sends the choices made on this device before sign-in, with the time they were made, so Fides keeps the newest choice for each notice. Second, it applies the choices in the string on this device only. Where the device and the string disagree, the opt-out wins, because the string carries no times. The age-signal gates and App Tracking Transparency still apply, so a string can opt a protected minor out but never in.
+
+Later calls with the same ID ignore the string, so a string read before a recent save can't undo it. Call `setExternalId` again on each launch, because the ID is held in memory. If no experience is loaded yet, for example because `initialize` hasn't finished, the link runs once one loads.
+
+On sign-out, call `clearIdentity()`. It clears the stored consent and gives the device a new device ID, so the next person starts fresh. Signing in as a different person does the same before linking. With sync on, `setExternalId(null)` also calls `clearIdentity()` when an ID is linked, and does nothing otherwise, so it is safe to call on every launch.
+
+```ts
+await Janus.clearIdentity();
+```
+
+`consentMetadata.consentChangedAt` is the time of the person's last choice (accept, reject, save or acknowledge), or `null` with sync off or before they have chosen.
+
 ### Region and Geolocation
 
 ```ts
@@ -531,6 +557,8 @@ const {
   fidesUserDeviceId,
   nonApplicableNoticeKeys,
   ageSignal,
+  consentChangedAt,
+  linkedExternalId,
 } = await Janus.webViewConsent;
 ```
 
@@ -540,17 +568,21 @@ Call it after `initialize` resolves. Before that, Android rejects with `UNEXPECT
 - **`fidesUserDeviceId`** is the `fides_user_device_id` the native SDK sends to Fides, so the app and the web view report consent under the same identity. Reading it creates one when none is stored, and replaces it once it's a year old.
 - **`nonApplicableNoticeKeys`** lists the notices the current experience doesn't apply in this region. With `consentNonApplicableFlagMode: "include"`, `consent` reports them as given although the user never saw them, so leave them out of anything you treat as the user's choice.
 - **`ageSignal`** is the bracket to pass FidesJS as its `fides_age_signal` option, or `null` while the age signal is off.
+- **`consentChangedAt`** is when the person last made a choice in the app, as in `Janus.consentMetadata`.
+- **`linkedExternalId`** is the external ID the device is linked to with `consentSync` on, or `null` with sync off or nothing linked. Give it to the page as `identity.external_id`, beside `fides_user_device_id`.
 
 The hook uses it this way:
 
-1. **Before the page loads,** it writes the `fides_consent` cookie FidesJS would have saved for the app's consent: `consent` without the non-applicable notices, the timestamps and consent method, `fidesString`, the version hash and `fidesUserDeviceId`, at the broadest domain of the page's site. Until the user has chosen in the app (`updatedAt` is `null`), it writes no cookie and deletes any `fides_consent` cookie the page already has, so the page starts with no consent. On Android it also writes the cookie into the WebView's native cookie store before `ready` turns true.
+1. **Before the page loads,** it writes the `fides_consent` cookie FidesJS would have saved for the app's consent: `consent` without the non-applicable notices, the timestamps and consent method, `fidesString`, the version hash and `fidesUserDeviceId`, with `linkedExternalId` as `external_id` while the device is linked, at the broadest domain of the page's site. Until the user has chosen in the app (`updatedAt` is `null`), it writes no consent: while the device is linked, the cookie holds only the identity, and otherwise it writes no cookie and deletes any `fides_consent` cookie the page already has, so the page starts with no consent. On Android it also writes the cookie into the WebView's native cookie store before `ready` turns true.
 2. **It never sets `fides_overrides.fides_string`,** which would leave the page's GPP signal not ready. It passes `ageSignal` as `fides_age_signal` once FidesJS starts.
-3. **When the app's consent changes,** it rebuilds each mounted page's seed and sends the change into the open page with `UpdateConsent`, which carries the same GPP-less `fidesString`. After `clearConsent`, it deletes each page's cookie and reloads it. A `gppKeysUpdated` event alone sends nothing, since the page's choices haven't changed.
+3. **When the app's consent changes,** it rebuilds each mounted page's seed and sends the change into the open page with `UpdateConsent`, which carries the same GPP-less `fidesString`. After `clearConsent`, it deletes each page's cookie, or keeps only the identity while the device is linked, and reloads it. A `gppKeysUpdated` event alone sends nothing, since the page's choices haven't changed.
+4. **When the device ID or the linked ID changes,** it writes the new cookie into each open page and reloads it, because FidesJS keeps the identity it started with in memory and an `UpdateConsent` message can't change it. This happens at a link, a sign-out, and when the native SDK replaces a year-old device ID. After a sign-out the page has no consent and makes its own device ID, which stays different from the app's until the person chooses in the app.
 
 #### Things to know
 
 - **Host the page on your own domain.** The hook seeds the page's site and trusts bridge messages only from frames on it. It takes the site as the host's last two labels, or three under a country-code second level such as `co.uk`, so serve pages from your site's registrable domain, such as `www.example.com`, rather than a shared hosting domain such as `github.io`.
 - **Make sure `fides.js` loads.** When it doesn't, consent changes never reach the page, and the app isn't told. The next load still starts from the app's consent.
+- **A page that isn't open at sign-out keeps its cookie.** `clearIdentity()` restarts the pages that are open, but it can't delete cookies from pages the app isn't showing. Such a page still holds the previous person's `external_id` until the hook seeds it again, which replaces it. If a page can be reached another way, such as in the system browser, don't rely on sign-out alone to remove it.
 - **On Android, `initialize` and `clearConsent` can wait for a cookie write.** With a page mounted, they wait for a write to the page's cookie that is already in progress, so the cookie never ends up behind the app's consent.
 
 [Show web pages with the app's consent](https://www.ethyca.com/docs/consent/reference/react-native-web-views) has more on the page requirements, the hook's options and events, and its limits.
@@ -559,7 +591,7 @@ The hook uses it this way:
 
 Janus lets your native ad SDKs and in-page ad tags respect the same choice:
 
-- **Native ad SDKs** read the IAB keys Janus writes to the device: the TCF keys (`IABTCF_TCString` and related keys) in a TCF experience, and the GPP keys (`IABGPP_HDR_GppString` and related keys) in a US notice experience with GPP enabled. Start them after an `experienceSelectionUpdated` event, or straight after `initialize` when `shouldShowExperience` is false. The GPP keys are written just after that event, so refresh or reconfigure ads that read them on `gppKeysUpdated`.
+- **Native ad SDKs** read the IAB keys Janus writes to the device: the TCF keys (`IABTCF_TCString` and related keys) in a TCF experience, and the GPP keys (`IABGPP_HDR_GppString` and related keys) in a US notice experience with GPP enabled, and in a TCF experience with **Enable TC string** on. Start them after an `experienceSelectionUpdated` event, or straight after `initialize` when `shouldShowExperience` is false. The GPP keys are written just after that event, so refresh or reconfigure ads that read them on `gppKeysUpdated`.
 - **Ad tags in a web view,** such as Google Publisher Tag, read consent from the page's FidesJS. Show those pages through `useJanusWebView` so the tags get the app's consent. Registering the web view with Google Mobile Ads doesn't pass consent to them.
 - **Ad SDKs that don't read IAB keys** take consent through their own APIs: pass them values from `Janus.consent` when it changes.
 
@@ -785,8 +817,9 @@ In a US notice experience with GPP enabled, the native SDKs write the IAB Global
 #### Requirements
 
 - **This package at 0.3.0 or later**, the first release with GPP support. It needs Janus iOS and Android SDK 1.5.0 or later, which the package pins for you. Coming from an earlier version changes native code, so it needs a new App Store and Google Play build, not an over-the-air update.
+- **What 0.4.0 adds.** The default keys before a choice, the header-only keys when no section applies, a section with no notice mapped to it, and GPP section 2 in a TCF experience need this package at 0.4.0 or later, which pins Janus iOS and Android SDK 1.6.0. Before that, Janus writes keys only after a choice, writes none when there is nothing to encode or in a TCF experience, and also encodes child notices; from 0.4.0 it encodes top-level notices only, as FidesJS does.
 - **A notice experience with GPP enabled.** In the Admin UI, turn GPP on under **Settings** → **Consent framework** and map your US privacy notices to GPP fields, as you would for FidesJS. See [Configuring the Global Privacy Platform](https://www.ethyca.com/docs/consent/guides/configure-gpp-consent). There is nothing to turn on in the SDK: Janus writes the keys whenever the experience has GPP enabled.
-- **TCF experiences are unchanged.** Janus writes the `IABTCF_*` keys as before, and writes no `IABGPP_*` keys there.
+- **TCF experiences.** Janus writes the `IABTCF_*` keys as before. When GPP is on and **Enable TC string** is on in the GPP settings, Janus also writes GPP section 2, built from the stored TC string as FidesJS builds it: `IABGPP_HDR_Sections` and `IABGPP_GppSID` are `2`, and `IABGPP_2_String` holds the section. These keys follow every `IABTCF_*` write, and `gppKeysUpdated` fires once they are written. There are none before a TC string is stored, and Janus removes them on `clearConsent` and when the stored consent expires. With **Enable TC string** off, Janus writes no `IABGPP_*` keys in a TCF experience.
 
 On Android, the engine runs in a hidden WebView that Janus creates the first time it needs it, after `initialize`, only in your app's main process. Every device this package supports (Android 7.0 or later) can run it. The WebView is never shown and loads nothing from the network. If your app turns on WebView debugging, the engine's inputs (the user's choices and region) can be inspected like your other WebViews. Janus never turns it on.
 
@@ -795,9 +828,9 @@ On Android, the engine runs in a hidden WebView that Janus creates the first tim
 | Key | Value |
 |---|---|
 | `IABGPP_HDR_Version` | The GPP header version, such as `1` |
-| `IABGPP_HDR_Sections` | The section IDs in the string, joined with `_`, such as `7` or `7_8` |
+| `IABGPP_HDR_Sections` | The section IDs in the string, joined with `_`, such as `7` or `7_8`, and empty when no section applies |
 | `IABGPP_HDR_GppString` | The full GPP string |
-| `IABGPP_GppSID` | The section IDs that apply to this user, joined with `_` |
+| `IABGPP_GppSID` | The section IDs that apply to this user, joined with `_`, or `-1` when no section applies |
 | `IABGPP_<id>_String` | One key per section, holding that section's string, such as `IABGPP_7_String` |
 
 Every value Janus writes is a string. `Janus.fidesString` carries the same GPP string in its third part, so in a US experience without TCF it reads `,,<GPP string>`. Beside the keys, Janus keeps bookkeeping entries of its own in the same storage that record what it last wrote, under names starting with `com.ethyca.janus.gpp_`. Don't edit or remove them.
@@ -806,14 +839,23 @@ Janus writes the keys:
 
 1. **After each change of choices**, once it has encoded them: a save in the experience, `setConsent`, `applyConsentString`, or an opt-out applied by the minor age signal.
 2. **At launch, for a user who has already chosen**, when the keys on the device are out of date: another SDK changed them, the app was killed before Janus wrote them, or the experience's GPP settings or the user's region changed.
+3. **At launch, for a user who has not chosen yet**, when the experience gets the default keys: the keys FidesJS publishes before a choice, and Janus fires `gppKeysUpdated`.
 
-Janus writes no keys for a user who has not chosen yet. The first keys appear when the user first saves. While the banner is due again because the experience has notices the user hasn't answered, the previous keys stay in place until the user answers.
+An experience gets the default keys when it has GPP on and either every top-level notice defaults to opted in or the experience's component is a modal, headless or consent form. A top-level notice that defaults to acknowledge doesn't count as opted in, and child notices aren't checked. The keys encode each notice's default, or the value a dismissed banner stored for it. Nothing is stored as a choice and the banner still shows. Janus writes no default keys while another consent tool's `IABGPP_*` keys are on the device, or while a version 1 `IABUSPrivacy_String` in the same storage records an opt-out of sale (its third character is `Y`). In any other case, the first keys appear when the user first saves. While the banner is due again because the experience has notices the user hasn't answered, the previous keys stay in place until the user answers.
+
+Two things follow from the default keys:
+
+1. **Keys on the device don't mean the user has chosen.** To tell whether they have, use `Janus.consentMetadata` or `shouldShowExperience`, not the presence of `IABGPP_*` keys. Expect `gppKeysUpdated` at launch for a user who hasn't chosen.
+2. **A minor's opt-outs follow the age signal.** When the age bracket arrives after `initialize` (through `setAgeSignal`), the default keys written at launch don't reflect it until then. If an SDK that reads the `IABGPP_*` keys starts before the bracket arrives, start it after `setAgeSignal` instead.
 
 Janus removes the keys:
 
 - **When choices change**, until the new ones are written, so the keys never describe a choice the user no longer holds.
-- **When there is nothing to encode**: GPP is off in the experience, no notice is mapped to a GPP field, or the user's region has no GPP section.
-- **When you call `clearConsent()`**, when the stored consent expires after a year, and when the current experience is a TCF experience.
+- **When GPP is off in the experience.**
+- **When you call `clearConsent()`**, when the stored consent expires after a year, and when the current experience is a TCF experience with **Enable TC string** off.
+- **At a later launch where the default keys no longer apply**, for a user who has not chosen yet: Janus removes the keys it wrote.
+
+With GPP on, Janus writes keys even when there is nothing to signal, as FidesJS does. When no GPP section applies to the user's region, the keys hold the header-only string `DBAA`: `IABGPP_HDR_GppString` is `DBAA`, `IABGPP_HDR_Sections` is empty, `IABGPP_GppSID` is `-1`, and there is no `IABGPP_<id>_String` key. When a section applies but no notice is mapped to it for the region, Janus writes that section with every notice field at its default, and the MSPA fields and the GPC subsection set. With GPP off, Janus writes no keys.
 
 Janus never reads an `IABGPP_*` key as consent, whoever wrote it. Keys another consent tool left on the device stay in place until the user's first choice in Janus replaces them, and outside a change of choices Janus only removes keys it wrote itself. When keys Janus wrote no longer match the string it stored, for example because another SDK overwrote them, Janus removes them at the next launch and writes them again from the stored choices.
 
@@ -854,7 +896,7 @@ What to know about the event:
 - **It has no `detail`.** Read `Janus.getIABGPPValues()` or `Janus.fidesString` when it arrives.
 - **It arrives after the update event of the change it encodes:** `experienceSelectionUpdated`, or `consentUpdatedFromWebView` for a choice saved in a web view.
 - **It fires each time Janus writes keys:** after a change of choices, an applied consent string, or a rewrite at launch. The new string can equal the previous one.
-- **It doesn't fire when the keys are removed**, in a TCF experience, or at a launch where the keys were already current. In particular, `clearConsent` removes the keys without the event: refresh or reconfigure your native ad SDKs yourself after clearing.
+- **It doesn't fire when the keys are removed**, or at a launch where the keys were already current. In particular, `clearConsent` removes the keys without the event: refresh or reconfigure your native ad SDKs yourself after clearing.
 
 #### Apply a consent string from another source
 
@@ -895,15 +937,13 @@ How it works:
 
 Pages shown with `useJanusWebView` build their own GPP string with their FidesJS, from the app's notice choices. Outside a TCF experience, the cookie the hook seeds, the update message it sends and `Janus.webViewConsent` carry the TC and AC parts of the fides string only, so the app's GPP part never replaces the page's. `Janus.fidesString` is the app's own string, GPP part included, so don't seed a page with it. `gppKeysUpdated` sends nothing to pages, since the page's choices haven't changed. In a TCF experience the page gets the whole string, as before.
 
-The page's string and the app's match, except in three cases:
+The page's string and the app's match, except in one case:
 
 - **Global Privacy Control.** The app has no GPC signal, so Janus always encodes it as off. A page whose browser sends GPC builds a different string.
-- **Nothing to encode.** When GPP is off or no notice is mapped for the user's region, Janus writes no string, while FidesJS on the page still emits the section with every field at its default.
-- **Child notices.** Janus encodes the choices for a notice's child notices, which FidesJS on the web doesn't read.
 
 #### Migrate from another consent tool
 
-Janus writes no keys for a user who hasn't chosen in Janus, so the `IABGPP_*` keys your previous consent tool wrote keep signalling that user's earlier choice until they first save in Janus. To carry the choice into Janus itself, so that the experience shows it and later saves keep it, apply the old string once, right after `initialize` and before the experience shows, for users who haven't chosen in Janus yet:
+The `IABGPP_*` keys your previous consent tool wrote stay on the device until the user's first choice in Janus, and Janus writes no default keys while they are there, so they keep signalling that user's earlier choice. To carry the choice into Janus itself, so that the experience shows it and later saves keep it, apply the old string once, right after `initialize` and before the experience shows, for users who haven't chosen in Janus yet:
 
 ```ts
 import { ConsentMethod, Janus } from "@ethyca/janus-sdk-react-native";
@@ -911,13 +951,13 @@ import { ConsentMethod, Janus } from "@ethyca/janus-sdk-react-native";
 await Janus.initialize({ apiHost, propertyId, autoShowExperience: false });
 
 if (!(await loadGppMigratedFlag())) {
-  // Skip a user who has already chosen in Janus: the old string would override that choice.
-  // The implied consent a dismissed banner stores is not a choice
+  // Skip a user who has already chosen in Janus, whose choice the old string would override,
+  // and a string Janus wrote itself, the defaults it writes before a choice
   const { updatedAt, consentMethod } = await Janus.consentMetadata;
-  const hasChosenInJanus =
-    updatedAt !== null && consentMethod !== ConsentMethod.dismiss;
+  const hasChosenInJanus = updatedAt !== null && consentMethod !== ConsentMethod.dismiss;
   const { IABGPP_HDR_GppString: previous } = await Janus.getIABGPPValues();
-  if (typeof previous === "string" && !hasChosenInJanus) {
+  const writtenByJanus = previous === (await Janus.fidesString).split(",")[2];
+  if (typeof previous === "string" && !hasChosenInJanus && !writtenByJanus) {
     // Apply it once, whatever the outcome: a later call would override the user's newer choices
     await Janus.applyConsentString(previous);
   }
@@ -929,7 +969,12 @@ if (await Janus.shouldShowExperience) {
 }
 ```
 
-The check keeps a choice the user already made in Janus. Janus wrote no `IABGPP_*` keys before 1.5.0, so an app that moved to Janus earlier can still hold the previous tool's keys for users who have since chosen in Janus, and `applyConsentString` lets the string win over stored consent. So the sample applies the string only when Janus has no consent timestamp, or holds only the implied consent a dismissed banner stores, and sets the flag either way. A minor's age-signal opt-outs stay in place: `applyConsentString` doesn't turn on a notice the age signal keeps off.
+The two checks keep the string from overriding what Janus already holds:
+
+1. **A choice the user made in Janus.** Janus wrote no `IABGPP_*` keys before 1.5.0, so an app that moved to Janus earlier can still hold the previous tool's keys for users who have since chosen in Janus, and `applyConsentString` lets the string win over stored consent. Only the implied consent a dismissed banner stores doesn't count as a choice.
+2. **Janus's own keys.** From 1.6.0, Janus writes default keys at launch for a user who hasn't chosen. A string equal to the GPP part of Janus's own fides string came from Janus, not from the previous tool, and applying it would record those defaults as the user's choice.
+
+The sample sets the flag either way. In INCLUDE mode (`consentNonApplicableFlagMode`), the notice-only consent Janus stores during `initialize` carries a timestamp and the `acknowledge` method, so the first check counts it as a choice and the migration is skipped: the user keeps the previous tool's keys until their first save in Janus. A minor's age-signal opt-outs stay in place: `applyConsentString` doesn't turn on a notice the age signal keeps off.
 
 `loadGppMigratedFlag` and `saveGppMigratedFlag` stand for your app's own storage. Only the fields this experience maps to notices are carried over. Once the string is applied, Janus writes its own keys from the resulting choices, replacing the previous tool's.
 
@@ -949,12 +994,14 @@ After `applied`, `shouldShowExperience` usually stays true: the notices the stri
 | `getIABGPPValues()` is empty right after `setConsent()` or in an `experienceSelectionUpdated` listener | Janus removes the keys when the choices change and writes the new ones just after. Read them on `gppKeysUpdated`. |
 | `getIABGPPValues()` is empty, or still holds the previous keys, right after `initialize` resolves, for a user who has already chosen | Janus is rewriting the keys at launch. They are empty when another SDK changed them or the app was killed before they were written. When the experience's GPP settings or the user's region changed, the keys from before the change stay until the new ones are written. Either way the new keys arrive with `gppKeysUpdated` shortly after, so register the listener before `initialize`. While a banner waits on notices the user hasn't answered, the previous keys stay until the user answers. |
 | `getIABGPPValues()` is empty before `initialize` on Android | It reports nothing until `initialize` has been called. Read it after `initialize` resolves. |
-| No `IABGPP_*` keys after the user saves | The experience is a TCF experience, GPP is off in it, no notice is mapped to a GPP field, or the user's region has no GPP section. Check the experience's GPP settings and notice mappings in the Admin UI, and `Janus.region`. Also check the log for the warnings below. |
-| No keys on a fresh install | Janus writes none until the user first saves. |
-| No `gppKeysUpdated` at launch | The keys already matched the stored choices, so Janus didn't write them. Read `getIABGPPValues()` once after `initialize` resolves. |
+| `IABGPP_GppSID` is `-1` and `IABGPP_HDR_GppString` is `DBAA` | No GPP section applies to the user's region. Check `Janus.region`. |
+| Every notice field in the section is 0 (not applicable) after the user saves | No notice is mapped to a GPP field for the user's region. Check the notice mappings in the Admin UI. |
+| No `IABGPP_*` keys after the user saves | The experience is a TCF experience with **Enable TC string** off, or GPP is off in it. Check the experience's GPP settings in the Admin UI. Also check the log for the warnings below. |
+| No keys on a fresh install | A fresh install gets no keys until the user first saves in three cases: the experience doesn't get the default keys (it is a TCF experience, GPP is off in it, or a top-level notice doesn't default to opted in and the experience's component isn't a modal, headless or consent form), another consent tool's `IABGPP_*` keys are on the device, or `IABUSPrivacy_String` records an opt-out of sale. Otherwise the default keys arrive with `gppKeysUpdated` shortly after `initialize` resolves, so register the listener before `initialize`. |
+| No `gppKeysUpdated` at launch | The keys already matched the stored choices, or the default keys written at a previous launch, so Janus didn't write them. Read `getIABGPPValues()` once after `initialize` resolves. |
 | No `gppKeysUpdated` after `clearConsent()` | Clearing removes the keys without the event. Refresh or reconfigure your ad SDKs yourself after clearing. |
 | Keys from your previous consent tool are still there | Janus leaves other tools' keys alone until the user's first choice in Janus. See [Migrate from another consent tool](#migrate-from-another-consent-tool). |
-| A warning starting `Consent string engine unavailable:` | The engine can't run, and Janus writes no GPP keys until the app restarts. The choices are stored and sent as usual. |
+| A log line starting `Consent string engine unavailable:` (a warning on Android, an error on iOS) | The engine can't run, and Janus writes no GPP keys until the app restarts. The choices are stored and sent as usual. |
 | A warning starting `GPP refill failed:` | One encode failed or didn't answer in time. On a slow device, the engine's first start just after the device boots can take longer than Janus waits. The keys stay absent, and Janus writes them at the next change of choices or the next launch. |
 | `applyConsentString` returns `invalid` | It ran before `initialize` resolved, the experience is a TCF experience, or the string has no GPP part this experience maps. A GPP string starts with `DB` and uses only letters, digits, `-`, `_`, `~` and `.`. |
 
@@ -990,5 +1037,7 @@ The call resolves with what it did, one of the `USPrivacyCarryOverResult` values
 | `noUSPrivacyString` | There's no valid string, or it marks the opt-out as not applicable. |
 
 If your app kept the string under a different key, read it yourself and pass it as `usPrivacyString`. `Janus.getUSPrivacyString()` returns the stored `IABUSPrivacy_String`, and `parseUSPrivacyOptOut` reads a string the same way the call does: `true` for an opt-out, `false` for none, and `null` when the string is missing, malformed or not applicable. If your app kept a plain on/off setting instead, call `setConsent` at the same point, with the notice set to `false`, `consentMethod: ConsentMethod.externalProvider` and `saveToFides: true`, but only when `Janus.consent` has no value for that notice.
+
+The two paths differ in the GPP keys before the opt-out is saved. When the opt-out is in the standard `IABUSPrivacy_String`, Janus writes no default GPP keys before `carryOverUSPrivacyOptOut()` saves it. When your app passes `usPrivacyString` read from another key, or uses the `setConsent` path, Janus writes the default keys at `initialize`, in an experience that gets them, and replaces them with keys for the opt-out when it is saved.
 
 The experience can still show once: `shouldShowExperience` stays true while any notice in the experience has no stored value. If the experience has notices besides "Do Not Sell", a carried-over user still sees it once, with "Do Not Sell" already off. To skip it for those users, don't call `showExperience` when the result is `optedOut`.

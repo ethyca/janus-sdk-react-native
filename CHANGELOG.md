@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.4.0 (2026-12-09)
+
+Native build required: yes
+
+Native build required: yes
+
+- Consent sync on login, the native side of FidesJS's `fides_consent_sync`: `consentSync` in `initialize` (off by default), a second `fidesString` argument to `setExternalId` for the person's string from your backend, `Janus.clearIdentity()` for sign-out, `consentMetadata.consentChangedAt`, and `webViewConsent.linkedExternalId`. With sync off, Janus behaves as before. See [Sync consent on login](README.md#sync-consent-on-login). Pins Janus iOS and Android SDK 1.6.0.
+- `useJanusWebView` pages follow the app's identity: while the device is linked, the seeded cookie carries the linked ID as `external_id`, even before the person has chosen. **Behavior change:** when the device ID or the linked ID changes, each open page reloads from a new cookie, since FidesJS can't change its identity in place. This also happens, with sync off, when the native SDK replaces a year-old device ID.
+- **Behavior change:** uses Janus iOS and Android SDK 1.6.0, which writes the default GPP keys before a choice. At launch, for a user who hasn't chosen, Janus writes the `IABGPP_*` keys FidesJS publishes before a choice and fires `gppKeysUpdated`, when the experience has GPP on and either every top-level notice defaults to opted in or the experience's component is a modal, headless or consent form. Nothing is stored as a choice and the banner still shows. Janus writes no default keys while another consent tool's `IABGPP_*` keys are on the device, or while `IABUSPrivacy_String` records an opt-out of sale.
+- **Behavior change:** with GPP on, Janus writes the keys FidesJS publishes when there is nothing to signal: the header-only string `DBAA` with `IABGPP_GppSID` `-1` where no GPP section applies to the user's region, and the section with every notice field at 0 (not applicable) where no notice is mapped for the region. With GPP off, Janus writes no keys.
+- **Behavior change:** in a TCF experience with GPP on and **Enable TC string** on, Janus writes GPP section 2, built from the stored TC string as FidesJS builds it, to the `IABGPP_*` keys (`IABGPP_GppSID` `2`) after every `IABTCF_*` write, and fires `gppKeysUpdated`. With **Enable TC string** off, a TCF experience still writes no `IABGPP_*` keys.
+- **Behavior change:** the GPP keys encode top-level notices only, as FidesJS does. Choices on child notices no longer reach the keys, and `applyConsentString()` no longer sets child notices.
+- **Behavior change:** once a user has chosen, a notice with nothing saved, such as one added to the experience after the save, is encoded in the GPP keys from its default, as FidesJS does, instead of as not applicable (0).
+- **Behavior change:** with `consentNonApplicableFlagMode` set to INCLUDE, Janus no longer stores non-applicable notices as `true` at launch or from a WebView save, so a saved choice for such a notice is kept. `consent` still reports them as `true`. When the experience has no notice-only notices, a fresh install's consent metadata now has no timestamp until the user chooses.
+
 ## 0.3.0 (2026-12-04)
 
 Native build required: yes

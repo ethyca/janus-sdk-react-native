@@ -21,6 +21,7 @@ export type NativeJanusConfiguration = {
   enableBannerMode: boolean;
   enableAgeSignal: boolean;
   ageBracket: string | null;
+  consentSync: boolean;
 };
 
 /** Timestamps are ISO 8601 strings on both platforms, or null when unset. */
@@ -29,6 +30,7 @@ export type NativeConsentMetadata = {
   updatedAt: string | null;
   consentMethod: string | null;
   versionHash: string | null;
+  consentChangedAt: string | null;
 };
 
 /** `getConsent`, `getFidesString` and `getConsentMetadata` in one read, plus the device ID. */
@@ -39,7 +41,10 @@ export type NativeWebViewConsent = {
   updatedAt: string | null;
   consentMethod: string | null;
   versionHash: string | null;
+  consentChangedAt: string | null;
   fidesUserDeviceId: string;
+  /** Native `Janus.linkedExternalId`: null with consent sync off or nothing linked. */
+  linkedExternalId: string | null;
   nonApplicableNoticeKeys: string[];
   ageSignal: string | null;
   /** Whether the current experience is a TCF one, whose page builds the whole string. */
@@ -128,7 +133,12 @@ export interface Spec extends TurboModule {
   applyConsentString(
     fidesString: string,
   ): Promise<NativeApplyConsentStringResult>;
-  setExternalId(externalId: string | null): Promise<void>;
+  setExternalId(
+    externalId: string | null,
+    fidesString: string | null,
+  ): Promise<void>;
+  /** Resolves once native has started the device again. */
+  clearIdentity(): Promise<void>;
   /** `ageBracket` is one of the `AgeBracket` values in `src/types.ts`. */
   setAgeSignal(ageBracket: string): Promise<void>;
   getLocationByIPAddress(): Promise<NativeLocation>;

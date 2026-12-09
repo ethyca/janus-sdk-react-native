@@ -73,8 +73,8 @@ export declare const Janus: Readonly<{
     getIABTCFValues(): Promise<IABTCFValues>;
     /**
      * The IAB GPP values (such as `IABGPP_HDR_GppString`) on the device. In a notice experience
-     * with GPP enabled, Janus writes them once the user has chosen, and rewrites them after each
-     * change of choices; read them again on `gppKeysUpdated`. Empty when there are none. Android
+     * with GPP enabled, Janus writes them at launch (the defaults, for a user who has not chosen)
+     * and after each change of choices; read them again on `gppKeysUpdated`. Empty when there are none. Android
      * reports none before `initialize`.
      */
     getIABGPPValues(): Promise<IABGPPValues>;
@@ -124,8 +124,25 @@ export declare const Janus: Readonly<{
     /**
      * Sets the app's own user ID, which Fides links to every later consent record. Call it
      * after the user logs in, and pass null on logout.
+     *
+     * With `consentSync` on, the first call that links the device to an ID sends the choices made
+     * on it before, with the time they were made, and applies `fidesString`, the string the app's
+     * backend read for this person from Fides' `current-privacy-preferences`. Where the device and
+     * the string disagree the opt-out wins, and the string is stored on the device only. A later
+     * call with the same ID ignores the string; a different ID, or null while an ID is linked, starts
+     * the device again as `clearIdentity` does. Null with nothing linked changes nothing, so it is
+     * safe to call on every launch. Pages showing through `useJanusWebView` reload with the person's
+     * `external_id`, or with no consent after a new start. With `consentSync` off the pages are
+     * left alone. With one mounted on Android, it resolves once their cookies are rewritten, which
+     * waits for a cookie write in progress.
      */
-    setExternalId(externalId: string | null): Promise<void>;
+    setExternalId(externalId: string | null, fidesString?: string | null): Promise<void>;
+    /**
+     * Starts the device again for the next person: clears consent and its metadata, the external
+     * ID and the linked ID, and gives the device a new device ID. Call it when the person signs
+     * out. Pages showing through `useJanusWebView` reload with no consent and no external ID.
+     */
+    clearIdentity(): Promise<void>;
     /**
      * Sets the user's age bracket, for apps that already know it. It takes precedence over
      * the app store signal. Call it before showing an experience.
