@@ -83,7 +83,7 @@ A changed message applies on the next `npx expo prebuild`; you don't need `--cle
 Without the Expo config plugin, point CocoaPods at the native SDK yourself. The pod depends on the native `JanusSDK` pod, which isn't published to CocoaPods trunk, so your app's `ios/Podfile` has to name its published podspec. Without that line, `pod install` fails with:
 
 ```
-[!] Unable to find a specification for `JanusSDK (= 1.6.0)` depended upon by `JanusSdkReactNative`
+[!] Unable to find a specification for `JanusSDK (= 1.6.1)` depended upon by `JanusSdkReactNative`
 ```
 
 The pod pins an exact `JanusSDK` version, so read it from the installed package rather than copying the number. That way the line keeps working when you upgrade to a release that pins a newer native SDK:
@@ -131,8 +131,8 @@ Each release of this package pins native SDK versions in the `janusNative` field
 
 ```json
 "janusNative": {
-  "ios": "1.6.0",
-  "android": "1.6.0"
+  "ios": "1.6.1",
+  "android": "1.6.1"
 }
 ```
 
@@ -564,7 +564,7 @@ const {
 
 Call it after `initialize` resolves. Before that, Android rejects with `UNEXPECTED_ERROR`, like the other consent getters, while iOS resolves with whatever consent is stored and still creates the device ID.
 
-- **`fidesString` is the string to give a page.** Outside a TCF experience its GPP part is empty, because the page's FidesJS builds its own GPP string from the consent. The other parts, such as the TC and AC strings, are kept, and it is `""` when they are all empty. In a TCF experience it is the whole string, as the TCF page built it. Don't seed a page with `Janus.fidesString`, which is the app's own string, GPP part included.
+- **`fidesString` is the string to give a page.** Its GPP part is empty in every experience, TCF included, because the page's FidesJS builds its own GPP string from the consent, and in a TCF experience from the TC string. The other parts, such as the TC and AC strings, are kept, and it is `""` when they are all empty. Don't seed a page with `Janus.fidesString`, which is the app's own string, GPP part included.
 - **`fidesUserDeviceId`** is the `fides_user_device_id` the native SDK sends to Fides, so the app and the web view report consent under the same identity. Reading it creates one when none is stored, and replaces it once it's a year old.
 - **`nonApplicableNoticeKeys`** lists the notices the current experience doesn't apply in this region. With `consentNonApplicableFlagMode: "include"`, `consent` reports them as given although the user never saw them, so leave them out of anything you treat as the user's choice.
 - **`ageSignal`** is the bracket to pass FidesJS as its `fides_age_signal` option, or `null` while the age signal is off.
@@ -591,7 +591,7 @@ The hook uses it this way:
 
 Janus lets your native ad SDKs and in-page ad tags respect the same choice:
 
-- **Native ad SDKs** read the IAB keys Janus writes to the device: the TCF keys (`IABTCF_TCString` and related keys) in a TCF experience, and the GPP keys (`IABGPP_HDR_GppString` and related keys) in a US notice experience with GPP enabled, and in a TCF experience with **Enable TC string** on. Start them after an `experienceSelectionUpdated` event, or straight after `initialize` when `shouldShowExperience` is false. The GPP keys are written just after that event, so refresh or reconfigure ads that read them on `gppKeysUpdated`.
+- **Native ad SDKs** read the IAB keys Janus writes to the device: the TCF keys (`IABTCF_TCString` and related keys), with `IABTCF_gdprApplies` 1 in a TCF experience and 0 outside one (see [IAB TCF Keys](#iab-tcf-keys)), and the GPP keys (`IABGPP_HDR_GppString` and related keys) in a US notice experience with GPP enabled, and in a TCF experience with **Enable TC string** on. Start them after an `experienceSelectionUpdated` event, or straight after `initialize` when `shouldShowExperience` is false. The GPP keys are written just after that event, so refresh or reconfigure ads that read them on `gppKeysUpdated`.
 - **Ad tags in a web view,** such as Google Publisher Tag, read consent from the page's FidesJS. Show those pages through `useJanusWebView` so the tags get the app's consent. Registering the web view with Google Mobile Ads doesn't pass consent to them.
 - **Ad SDKs that don't read IAB keys** take consent through their own APIs: pass them values from `Janus.consent` when it changes.
 
@@ -695,6 +695,23 @@ if (await Janus.shouldShowExperience) {
 // Whether the current experience is a TCF (Transparency and Consent Framework) experience
 const isTCF = await Janus.isTCFExperience;
 ```
+
+### IAB TCF Keys
+
+In a TCF experience, Janus writes the `IABTCF_*` keys to the platform's default storage (UserDefaults on iOS, the default SharedPreferences on Android) from the stored TC string, with `IABTCF_gdprApplies` 1. Outside a TCF experience it keeps the TC string and the other `IABTCF_*` keys and sets `IABTCF_gdprApplies` to 0, so ad SDKs stop applying the TC string. Janus sets the value for the experience it loads at every launch and every `initialize`, not only when the user saves:
+
+| Experience for the region | `IABTCF_gdprApplies` |
+|---|---|
+| TCF | 1, with every `IABTCF_*` key rewritten from the stored TC string |
+| Notice (banner and modal, modal, or consent form) | 0, with the TC string and the other keys kept |
+| None: the fetch succeeds and the region has no experience, or only an overlay or Privacy Center experience | 0, with the TC string and the other keys kept |
+| Headless | Unchanged, so your app's own consent UI can write the keys |
+| The fetch fails (offline, or an error) | Unchanged |
+
+- **Only once Janus has TCF state.** Janus writes 0 only once it has written `IABTCF_*` keys or holds a TC string. A user who was never in a TCF experience gets no `IABTCF_*` keys.
+- **CMP keys with 0.** When Janus writes 0 and no `IABTCF_CmpSdkID` is stored, it also writes `IABTCF_CmpSdkID` and `IABTCF_CmpSdkVersion`.
+- **Back in a TCF experience,** `IABTCF_gdprApplies` is 1 again with the same TC string, and the move back doesn't show the TCF experience again.
+- **`clearConsent()`** removes every `IABTCF_*` key.
 
 ### Banner Mode
 
@@ -935,7 +952,7 @@ How it works:
 
 #### Web views
 
-Pages shown with `useJanusWebView` build their own GPP string with their FidesJS, from the app's notice choices. Outside a TCF experience, the cookie the hook seeds, the update message it sends and `Janus.webViewConsent` carry the TC and AC parts of the fides string only, so the app's GPP part never replaces the page's. `Janus.fidesString` is the app's own string, GPP part included, so don't seed a page with it. `gppKeysUpdated` sends nothing to pages, since the page's choices haven't changed. In a TCF experience the page gets the whole string, as before.
+Pages shown with `useJanusWebView` build their own GPP string with their FidesJS, from the app's notice choices. In every experience, TCF included, the cookie the hook seeds, the update message it sends and `Janus.webViewConsent` carry the fides string with its GPP part empty, so the app's GPP part never replaces the page's. `Janus.fidesString` is the app's own string, GPP part included, so don't seed a page with it. `gppKeysUpdated` sends nothing to pages, since the page's choices haven't changed.
 
 The page's string and the app's match, except in one case:
 

@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.4.1 (2026-12-15)
+
+Native build required: yes
+
+Native build required: yes
+
+- Fixed: in a TCF experience with GPP on, the TCF screen opened by `showExperience` closed by itself within a second, with no tap, on every open after the user's first save, and each of those opens saved a consent record that replaced the user's consent method. Janus no longer gives the TCF page the GPP part of the stored fides string, so the page saves nothing as it loads. After a save the page still builds GPP section 2 from the TC string, and Janus still writes the `IABTCF_*` and `IABGPP_*` keys.
+- **Behavior change:** in a TCF experience too, the fides string in `Janus.webViewConsent`, the cookie `useJanusWebView` seeds and the update message it sends have no GPP part, since the page's FidesJS builds its own. `Janus.fidesString` keeps the app's own string, GPP part included.
+- **Behavior change:** outside a TCF experience, Janus sets `IABTCF_gdprApplies` to 0, so ad SDKs stop applying a stored TC string, and keeps `IABTCF_TCString` and the other `IABTCF_*` keys. A region with no experience counts as outside one. Back in a TCF experience it is 1 again, with the stored TC string. The value follows the experience at every launch and initialize, not only when the TCF keys are next written. Janus writes it only once it has written the TCF keys or holds a TC string, so a user who was never in a TCF experience gets no `IABTCF_*` keys. It is left as it was when the experience fetch fails (offline, for example) and when the region's experience is headless, since the app's own consent UI may write the keys. `clearConsent` still removes the keys.
+- Fixed: the toggle on each notice in the native privacy experience had no name, so VoiceOver and TalkBack announced it without the notice it sets. The toggle is now named by the notice's title, and a notice whose translation has an empty title shows the notice's name.
+- Fixed: the chevron that shows or hides a notice's description had no usable name for screen readers. It is now announced as "Show description for" or "Hide description for" followed by the notice's title, as a button on Android, and screen readers skip it when the notice has nothing to reveal.
+- Fixed: with GPP on and the GPP US approach set to all, a user whose region is outside the US got a US National section in the `IABGPP_*` keys. Janus now writes the header-only string there, as where no section applies: `IABGPP_HDR_GppString` is `DBAA` and `IABGPP_GppSID` is `-1`. `applyConsentString` still reads the US National section of a string you pass it.
+
 ## 0.4.0 (2026-12-09)
 
 Native build required: yes

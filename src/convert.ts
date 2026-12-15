@@ -93,16 +93,14 @@ export function toConsentMetadata(
 const GPP_PART = 2;
 
 /**
- * The Fides string as given to a page. Outside a TCF experience a page builds its own GPP part,
- * so Janus's is emptied and the other parts are kept, as the native SDKs do for their own web
- * views. A TCF page built the whole string, so it is given as it is.
+ * The Fides string as given to a page, in any experience. A page builds its own GPP part from
+ * the TC and notice parts, so Janus's is emptied and the other parts are kept, as the native SDKs
+ * do for their own web views. Only a GPP part in the `fides_string` override is read as a new
+ * choice and saved as the page loads; this cookie and push string leaves it out to match.
  */
-export function fidesStringForPage(
-  fidesString: string,
-  isTCFExperience: boolean,
-): string {
+export function fidesStringForPage(fidesString: string): string {
   const parts = fidesString.split(",");
-  if (isTCFExperience || !parts[GPP_PART]) {
+  if (!parts[GPP_PART]) {
     return fidesString;
   }
   parts[GPP_PART] = "";
@@ -116,12 +114,13 @@ export function toWebViewConsent({
   linkedExternalId,
   nonApplicableNoticeKeys,
   ageSignal,
-  isTCFExperience,
+  // Not read: a page gets no GPP part in any experience. Kept out of the metadata.
+  isTCFExperience: _isTCFExperience,
   ...metadata
 }: NativeWebViewConsent): WebViewConsent {
   return {
     consent: consent as ConsentValues,
-    fidesString: fidesStringForPage(fidesString, isTCFExperience),
+    fidesString: fidesStringForPage(fidesString),
     ...toConsentMetadata(metadata),
     fidesUserDeviceId,
     linkedExternalId: linkedExternalId || null,

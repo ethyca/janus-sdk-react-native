@@ -43,7 +43,7 @@ export type NativeWebViewConsent = {
     linkedExternalId: string | null;
     nonApplicableNoticeKeys: string[];
     ageSignal: string | null;
-    /** Whether the current experience is a TCF one, whose page builds the whole string. */
+    /** Whether the current experience is a TCF one. */
     isTCFExperience: boolean;
 };
 /** `outcome` is one of the `ApplyConsentStringOutcome` values in `src/types.ts`. */
