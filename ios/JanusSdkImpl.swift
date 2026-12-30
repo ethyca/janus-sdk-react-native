@@ -103,6 +103,7 @@ public final class JanusSdkImpl: NSObject {
     enableAgeSignal: Bool,
     ageBracket: String?,
     consentSync: Bool,
+    disabledNotices: [String]?,
     resolve: @escaping Resolve,
     reject: @escaping Reject
   ) {
@@ -155,7 +156,8 @@ public final class JanusSdkImpl: NSObject {
       enableAgeSignal: enableAgeSignal,
       ageBracket: bracket,
       enableBannerMode: enableBannerMode,
-      consentSync: consentSync
+      consentSync: consentSync,
+      disabledNotices: disabledNotices
     )
     Janus.initialize(config: config) { success, error in
       if success {
@@ -235,6 +237,7 @@ public final class JanusSdkImpl: NSObject {
     result["linkedExternalId"] = Self.nullable(Janus.linkedExternalId)
     result["nonApplicableNoticeKeys"] = Janus.currentExperience?.nonApplicablePrivacyNotices ?? []
     result["ageSignal"] = Self.nullable(Janus.webViewAgeSignal?.rawValue)
+    result["disabledNotices"] = Janus.disabledNotices
     result["isTCFExperience"] = Janus.isTCFExperience
     resolve(result)
   }
@@ -393,6 +396,12 @@ public final class JanusSdkImpl: NSObject {
       return
     }
     Janus.setAgeSignal(bracket)
+    resolve(nil)
+  }
+
+  @objc
+  public func setDisabledNotices(_ noticeKeys: [String], resolve: @escaping Resolve) {
+    Janus.setDisabledNotices(noticeKeys)
     resolve(nil)
   }
 

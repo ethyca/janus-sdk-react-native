@@ -57,6 +57,7 @@ export function toNativeConfiguration(
     enableAgeSignal: config.enableAgeSignal ?? false,
     ageBracket: config.ageBracket ?? null,
     consentSync: config.consentSync ?? false,
+    disabledNotices: config.disabledNotices ?? null,
   };
 }
 
@@ -114,6 +115,7 @@ export function toWebViewConsent({
   linkedExternalId,
   nonApplicableNoticeKeys,
   ageSignal,
+  disabledNotices,
   // Not read: a page gets no GPP part in any experience. Kept out of the metadata.
   isTCFExperience: _isTCFExperience,
   ...metadata
@@ -127,6 +129,7 @@ export function toWebViewConsent({
     nonApplicableNoticeKeys,
     // Native picks the bracket; FidesJS validates the value it's given.
     ageSignal: (ageSignal ?? null) as AgeBracket | null,
+    disabledNotices,
   };
 }
 

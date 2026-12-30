@@ -83,7 +83,7 @@ A changed message applies on the next `npx expo prebuild`; you don't need `--cle
 Without the Expo config plugin, point CocoaPods at the native SDK yourself. The pod depends on the native `JanusSDK` pod, which isn't published to CocoaPods trunk, so your app's `ios/Podfile` has to name its published podspec. Without that line, `pod install` fails with:
 
 ```
-[!] Unable to find a specification for `JanusSDK (= 1.6.1)` depended upon by `JanusSdkReactNative`
+[!] Unable to find a specification for `JanusSDK (= 1.7.0)` depended upon by `JanusSdkReactNative`
 ```
 
 The pod pins an exact `JanusSDK` version, so read it from the installed package rather than copying the number. That way the line keeps working when you upgrade to a release that pins a newer native SDK:
@@ -131,8 +131,8 @@ Each release of this package pins native SDK versions in the `janusNative` field
 
 ```json
 "janusNative": {
-  "ios": "1.6.1",
-  "android": "1.6.1"
+  "ios": "1.7.0",
+  "android": "1.7.0"
 }
 ```
 
@@ -329,6 +329,7 @@ The native modules only forward events while at least one JavaScript listener ex
 | `consentUpdatedFromWebView` | `consent` and `fidesString` |
 | `gppKeysUpdated` | None: read `Janus.getIABGPPValues()`. See [Global Privacy Platform (GPP)](#global-privacy-platform-gpp) |
 | `ageSignalUpdated` | None: read `ageSignal` from `Janus.webViewConsent` |
+| `disabledNoticesUpdated` | None: read `disabledNotices` from `Janus.webViewConsent` |
 | `webviewFides*` | Depends on the page, below |
 
 The `webviewFides*` events (`webviewFidesInitializing`, `webviewFidesInitialized`, `webviewFidesUIShown`, `webviewFidesUIChanged`, `webviewFidesModalClosed`, `webviewFidesUpdating` and `webviewFidesUpdated`) come from FidesJS in two kinds of page, with a different `detail`:
@@ -480,6 +481,57 @@ await Janus.clearIdentity();
 
 `consentMetadata.consentChangedAt` is the time of the person's last choice (accept, reject, save or acknowledge), or `null` with sync off or before they have chosen.
 
+### Lock notices
+
+Lock a notice when your app decides its value, for example for an account type that must stay opted out of data sales. The person sees the toggle greyed out, and every button, Accept All and Reject All included, leaves the notice as it is.
+
+**Opt the person out, then lock the notice.** Locking alone doesn't opt anyone out: it only freezes the current value, so a notice that is on by default would be locked on.
+
+```ts
+// Don't let Janus show the consent screen until the notice is locked
+await Janus.initialize({
+  apiHost: "https://privacy-plus.yourhost.com",
+  autoShowExperience: false,
+});
+
+// 1. Link the account, if you use one
+await Janus.setExternalId("user-123", stringFromYourBackend);
+
+// 2. Opt the person out, unless they already are
+const consent = await Janus.consent;
+if (consent.data_sales_and_sharing !== false) {
+  await Janus.setConsent({
+    values: { data_sales_and_sharing: false },
+    consentMethod: ConsentMethod.externalProvider,
+    saveToFides: true,
+  });
+}
+
+// 3. Lock the notice
+await Janus.setDisabledNotices(["data_sales_and_sharing"]);
+
+// 4. Show the consent screen
+if (await Janus.shouldShowExperience) {
+  await Janus.showExperience();
+}
+```
+
+**Three rules**
+
+1. **Keep this order.** Linking a different account clears the opt-out and the lock, so link first.
+2. **Lock before you show the consent screen.** `autoShowExperience` is on by default, so turn it off as above. Otherwise the person could change the toggle before it locks.
+3. **Do it on every launch and after every sign-in.** The lock isn't saved, and signing out or clearing consent removes it.
+
+**Good to know**
+
+- **To unlock,** pass an empty list. Each call replaces the previous list, and an open banner or modal updates at once.
+- **What the lock covers:** the native Janus banner and modal, and FidesJS in pages shown with `useJanusWebView`. It doesn't cover the TCF screen, other web views, links that open in the browser, or your own consent screens.
+- **In a page,** the lock adds to any notices the page locks itself, and unlocking takes away only yours. A `fides_disabled_notices` value in the page's URL replaces both. Changing the list restarts FidesJS in open pages, which drops choices the person hasn't saved, so lock before you open a page. Scripts on the page can read the list.
+- **What can still change a locked notice:** your app, by calling `setConsent`, and synced choices when you link an account. App Tracking Transparency and the age signal can still turn one off.
+- **On Android, timers pause while the Janus screen is open.** Code waiting for a `setTimeout` or a `fetch` response continues only once the screen closes. This is another reason to lock first.
+- **`disabledNotices` in `initialize` also sets the list,** but you still need to opt the person out. Linking a different account before `initialize` finishes clears it.
+- **If you set `consentFlagType` to `consentMechanism`,** compare with `"opt_out"` instead of `false` in step 2.
+
 ### Region and Geolocation
 
 ```ts
@@ -557,6 +609,7 @@ const {
   fidesUserDeviceId,
   nonApplicableNoticeKeys,
   ageSignal,
+  disabledNotices,
   consentChangedAt,
   linkedExternalId,
 } = await Janus.webViewConsent;
@@ -568,13 +621,14 @@ Call it after `initialize` resolves. Before that, Android rejects with `UNEXPECT
 - **`fidesUserDeviceId`** is the `fides_user_device_id` the native SDK sends to Fides, so the app and the web view report consent under the same identity. Reading it creates one when none is stored, and replaces it once it's a year old.
 - **`nonApplicableNoticeKeys`** lists the notices the current experience doesn't apply in this region. With `consentNonApplicableFlagMode: "include"`, `consent` reports them as given although the user never saw them, so leave them out of anything you treat as the user's choice.
 - **`ageSignal`** is the bracket to pass FidesJS as its `fides_age_signal` option, or `null` while the age signal is off.
+- **`disabledNotices`** lists the notices locked with `setDisabledNotices`, to pass FidesJS in `window.fides_overrides.fides_disabled_notices`, joined with commas, or `","` when it's empty (FidesJS ignores an empty value). On `disabledNoticesUpdated`, set it again and call `Fides.init()`.
 - **`consentChangedAt`** is when the person last made a choice in the app, as in `Janus.consentMetadata`.
 - **`linkedExternalId`** is the external ID the device is linked to with `consentSync` on, or `null` with sync off or nothing linked. Give it to the page as `identity.external_id`, beside `fides_user_device_id`.
 
 The hook uses it this way:
 
 1. **Before the page loads,** it writes the `fides_consent` cookie FidesJS would have saved for the app's consent: `consent` without the non-applicable notices, the timestamps and consent method, `fidesString`, the version hash and `fidesUserDeviceId`, with `linkedExternalId` as `external_id` while the device is linked, at the broadest domain of the page's site. Until the user has chosen in the app (`updatedAt` is `null`), it writes no consent: while the device is linked, the cookie holds only the identity, and otherwise it writes no cookie and deletes any `fides_consent` cookie the page already has, so the page starts with no consent. On Android it also writes the cookie into the WebView's native cookie store before `ready` turns true.
-2. **It never sets `fides_overrides.fides_string`,** which would leave the page's GPP signal not ready. It passes `ageSignal` as `fides_age_signal` once FidesJS starts.
+2. **It never sets `fides_overrides.fides_string`,** which would leave the page's GPP signal not ready. It passes `ageSignal` as `fides_age_signal`, and adds `disabledNotices` to the page's `fides_disabled_notices`, once FidesJS starts.
 3. **When the app's consent changes,** it rebuilds each mounted page's seed and sends the change into the open page with `UpdateConsent`, which carries the same GPP-less `fidesString`. After `clearConsent`, it deletes each page's cookie, or keeps only the identity while the device is linked, and reloads it. A `gppKeysUpdated` event alone sends nothing, since the page's choices haven't changed.
 4. **When the device ID or the linked ID changes,** it writes the new cookie into each open page and reloads it, because FidesJS keeps the identity it started with in memory and an `UpdateConsent` message can't change it. This happens at a link, a sign-out, and when the native SDK replaces a year-old device ID. After a sign-out the page has no consent and makes its own device ID, which stays different from the app's until the person chooses in the app.
 

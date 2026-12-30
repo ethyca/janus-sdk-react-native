@@ -19,6 +19,7 @@ import com.ethyca.janussdk.android.models.ConsentNonApplicableFlagMode
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
+import com.facebook.react.bridge.ReadableArray
 import com.facebook.react.bridge.ReadableMap
 import com.facebook.react.bridge.UiThreadUtil
 import com.facebook.react.bridge.WritableArray
@@ -29,6 +30,8 @@ import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 import java.util.UUID
+
+private fun ReadableArray.toStringList(): List<String> = toArrayList().filterIsInstance<String>()
 
 internal fun parseAgeBracket(value: String): AgeBracket? = AgeBracket.values().find { it.value == value }
 
@@ -118,6 +121,7 @@ class JanusSdkModule(reactContext: ReactApplicationContext) : NativeJanusSdkSpec
       .enableAgeSignal(config.getBoolean("enableAgeSignal"))
       .ageBracket(ageBracket)
       .consentSync(config.getBoolean("consentSync"))
+      .disabledNotices(config.getArray("disabledNotices")?.toStringList())
       .build()
 
     onUiThread(promise) {
@@ -194,6 +198,7 @@ class JanusSdkModule(reactContext: ReactApplicationContext) : NativeJanusSdkSpec
             Arguments.fromList(Janus.currentExperience?.nonApplicablePrivacyNotices.orEmpty()),
           )
           putString("ageSignal", Janus.webViewAgeSignal?.value)
+          putArray("disabledNotices", Arguments.fromList(Janus.disabledNotices))
           putBoolean("isTCFExperience", Janus.isTCFExperience)
         },
       )
@@ -419,6 +424,14 @@ class JanusSdkModule(reactContext: ReactApplicationContext) : NativeJanusSdkSpec
     }
     onUiThread(promise) {
       Janus.setAgeSignal(bracket)
+      promise.resolve(null)
+    }
+  }
+
+  override fun setDisabledNotices(noticeKeys: ReadableArray, promise: Promise) {
+    val keys = noticeKeys.toStringList()
+    onUiThread(promise) {
+      Janus.setDisabledNotices(keys)
       promise.resolve(null)
     }
   }

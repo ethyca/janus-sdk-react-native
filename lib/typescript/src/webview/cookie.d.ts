@@ -19,10 +19,11 @@ export declare function readConsentForPage(url: string): Promise<{
 }>;
 /**
  * Reads the app's consent for pages already showing `urls`. On Android it also rewrites each
- * url's cookie; `stored` holds the urls whose write worked. Rejects when the consent can't be
- * read.
+ * url's cookie, unless neither the consent changed nor `reset` is set, since the page may have
+ * saved its own choice there; `stored` holds the urls whose write worked. Rejects when the
+ * consent can't be read.
  */
-export declare function readConsentForPages(urls: Iterable<string>): Promise<{
+export declare function readConsentForPages(urls: Iterable<string>, reset: boolean): Promise<{
     snapshot: WebViewConsent;
     stored: ReadonlySet<string>;
 }>;

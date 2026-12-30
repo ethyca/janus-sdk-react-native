@@ -33,6 +33,11 @@ export function pageIdentityKey(snapshot: WebViewConsent): string {
   ]);
 }
 
+/** What a page takes besides the locked notices: a change to those alone leaves its consent be. */
+export function pageConsentKey(snapshot: WebViewConsent): string {
+  return JSON.stringify({ ...snapshot, disabledNotices: [] });
+}
+
 /**
  * The `fides_consent` cookie FidesJS would have saved for the app's consent, or null when the
  * user hasn't given any.
@@ -169,9 +174,9 @@ const DISABLE_SAVES_SCRIPT = `(function () {
   });
 })();`;
 
-// Page-script function that sets (or, for null, removes) one FidesJS override where FidesJS reads
-// it: window.fides_overrides, or the page's customOptionsPath.
-const SET_OVERRIDE_FUNCTION = `function setOverride(name, value) {
+// Page-script functions that read one FidesJS override, and set it (or, for null, remove it), where
+// FidesJS reads it: window.fides_overrides, or the page's customOptionsPath.
+const OVERRIDE_FUNCTIONS = `function overridesPlace() {
     var options = window.Fides && window.Fides.config && window.Fides.config.options;
     var customOptionsPath = options && options.customOptionsPath;
     var keys = (customOptionsPath || "window.fides_overrides").split(".").filter(Boolean);
@@ -185,7 +190,17 @@ const SET_OVERRIDE_FUNCTION = `function setOverride(name, value) {
       }
       target = target[keys[i]];
     }
-    var key = keys[keys.length - 1];
+    return { target: target, key: keys[keys.length - 1] };
+  }
+  function readOverride(name) {
+    var place = overridesPlace();
+    var current = place.key ? place.target[place.key] : place.target;
+    return current && typeof current === "object" ? current[name] : undefined;
+  }
+  function setOverride(name, value) {
+    var place = overridesPlace();
+    var target = place.target;
+    var key = place.key;
     var current = key ? target[key] : target;
     var next = Object.assign({}, current && typeof current === "object" ? current : {});
     if (value === null) {
@@ -215,7 +230,7 @@ const INSTALL_AGE_SIGNAL_FUNCTION = `function (signal) {
   if (window !== window.top) {
     return;
   }
-  ${SET_OVERRIDE_FUNCTION}
+  ${OVERRIDE_FUNCTIONS}
   if (window.Fides) {
     setOverride("fides_age_signal", signal);
   }
@@ -233,6 +248,72 @@ const INSTALL_AGE_SIGNAL_FUNCTION = `function (signal) {
     }
     setOverride("fides_age_signal", signal);
     if (window.Fides.init) {
+      window.Fides.init();
+    }
+  };
+}`;
+
+const PLAIN_NOTICE_KEY = /^[A-Za-z0-9_-]+$/;
+
+/**
+ * Page script that adds the notices the app locked to FidesJS's `fides_disabled_notices` override
+ * each time FidesJS initializes, so its screens show them disabled. The page's own locks, from its
+ * overrides, its cookie or its FidesJS configuration, are kept, and unlocking takes away only the
+ * app's. A page without FidesJS and embedded frames never get the list. Only plain notice keys are
+ * passed. It installs `window.Janus.updateDisabledNotices`, which re-initializes FidesJS with a new
+ * list.
+ */
+export function installDisabledNoticesScript(noticeKeys: string[]): string {
+  return `(${INSTALL_DISABLED_NOTICES_FUNCTION})(${JSON.stringify(plainKeys(noticeKeys))});`;
+}
+
+/** The keys FidesJS can take in a comma-separated list, in a fixed order. */
+export function plainKeys(noticeKeys: string[]): string[] {
+  return noticeKeys.filter((key) => PLAIN_NOTICE_KEY.test(key)).sort();
+}
+
+// FidesJS keeps the list it last read when the override is empty or missing, so an empty list is
+// written as ",", which it reads as no notices.
+const INSTALL_DISABLED_NOTICES_FUNCTION = `function (appKeys) {
+  if (window !== window.top) {
+    return;
+  }
+  if (window.Janus && window.Janus.updateDisabledNotices) {
+    // A second copy would take the app's keys for the page's own and never unlock them.
+    window.Janus.updateDisabledNotices(appKeys);
+    return;
+  }
+  ${OVERRIDE_FUNCTIONS}
+  var NAME = "fides_disabled_notices";
+  var written = null;
+  var configured;
+  var pageList;
+  function apply() {
+    var current = readOverride(NAME);
+    if (written === null) {
+      // Later FidesJS writes the app's keys here too, so it's read only once.
+      var config = window.Fides && window.Fides.config;
+      configured = config && config.options && config.options.fidesDisabledNotices;
+    }
+    if (written === null || current !== written) {
+      var cookie = document.cookie.split("; ").filter(function (pair) {
+        return pair.indexOf(NAME + "=") === 0;
+      })[0];
+      pageList = String(
+        current || (cookie && decodeURIComponent(cookie.slice(NAME.length + 1))) || configured || ""
+      ).split(",").filter(Boolean);
+    }
+    written = pageList.concat(appKeys).join(",") || ",";
+    setOverride(NAME, written);
+  }
+  window.addEventListener("FidesInitializing", apply);
+  window.Janus = window.Janus || {};
+  window.Janus.updateDisabledNotices = function (nextKeys) {
+    if (nextKeys.join() === appKeys.join()) {
+      return;
+    }
+    appKeys = nextKeys;
+    if (written !== null && window.Fides && window.Fides.init) {
       window.Fides.init();
     }
   };
@@ -377,8 +458,6 @@ export function unsavedOptOuts(snapshot: WebViewConsent): ConsentValues {
   );
 }
 
-const PLAIN_NOTICE_KEY = /^[A-Za-z0-9_-]+$/;
-
 /**
  * Page script. Each time FidesJS initializes, a re-init after a bracket change included, it passes
  * `values` as FidesJS's `fides_unsaved_opt_outs` (removing the option when there are none), which FidesJS turns off in memory before
@@ -404,7 +483,7 @@ const UNSAVED_CONSENT_FUNCTION = `function (values, optOuts) {
   if (window !== window.top) {
     return;
   }
-  ${SET_OVERRIDE_FUNCTION}
+  ${OVERRIDE_FUNCTIONS}
   window.addEventListener("FidesInitializing", function () {
     setOverride("fides_unsaved_opt_outs", optOuts || null);
   });
@@ -420,9 +499,10 @@ const UNSAVED_CONSENT_FUNCTION = `function (values, optOuts) {
   };
 }`;
 
-/** The age bracket and unsaved opt-outs a page reset by the app starts from. */
+/** The age bracket, unsaved opt-outs and locked notices a page reset by the app starts from. */
 export interface PageResetState {
   ageSignal: AgeBracket | null;
+  disabledNotices?: string[];
   unsavedConsent: ConsentValues;
 }
 
@@ -438,6 +518,7 @@ export function recordResetStateScript(state: PageResetState): string {
     ageSignal: state.ageSignal,
     values: state.unsavedConsent,
     optOuts: unsavedOptOutKeys(state.unsavedConsent),
+    disabledNotices: plainKeys(state.disabledNotices ?? []),
   });
   return `try {
   window.sessionStorage.setItem(${JSON.stringify(PAGE_RESET_STATE_KEY)}, ${JSON.stringify(stored)});
@@ -446,14 +527,14 @@ export function recordResetStateScript(state: PageResetState): string {
 }`;
 }
 
-// Gives the page its bracket and unsaved opt-outs: the state a reset left, which wins because a
-// reload can start before the WebView has the seed rebuilt for the reset, or else `ownScript`,
-// the seed's own (`ownHasState` when it has any). On Android the seed can run after FidesJS has
+// Gives the page its bracket, unsaved opt-outs and locked notices: the state a reset left, which
+// wins because a reload can start before the WebView has the seed rebuilt for the reset, or else
+// `ownScript`, the seed's own (`ownHasState` when it has any). On Android the seed can run after FidesJS has
 // initialized, so FidesJS is then initialized again to read them, as the native SDK does.
 function seedPageState(ownScript: string, ownHasState: boolean): string {
   return `(function () {
   var late = window === window.top && !!(window.Fides && window.Fides.initialized && window.Fides.init);
-  var hasState = (function (install, applyUnsaved) {
+  var hasState = (function (install, applyUnsaved, disable) {
     if (window !== window.top) {
       return null;
     }
@@ -474,8 +555,11 @@ function seedPageState(ownScript: string, ownHasState: boolean): string {
     if (hasOptOuts) {
       applyUnsaved(state.values, state.optOuts);
     }
-    return state.ageSignal !== null || hasOptOuts;
-  })(${INSTALL_AGE_SIGNAL_FUNCTION}, ${UNSAVED_CONSENT_FUNCTION});
+    if (state.disabledNotices.length > 0) {
+      disable(state.disabledNotices);
+    }
+    return state.ageSignal !== null || hasOptOuts || state.disabledNotices.length > 0;
+  })(${INSTALL_AGE_SIGNAL_FUNCTION}, ${UNSAVED_CONSENT_FUNCTION}, ${INSTALL_DISABLED_NOTICES_FUNCTION});
   if (hasState === null) {
 ${ownScript}
     hasState = ${ownHasState};
@@ -489,8 +573,8 @@ ${ownScript}
 /**
  * The script for `injectedJavaScriptBeforeContentLoaded`: seeds the app's consent into the
  * page's `fides_consent` cookie, optionally disables the page's own saves, passes FidesJS the
- * age bracket and unsaved opt-outs the app applies (or those a reset left for the page), and
- * installs the Janus bridge, all only on `url`'s site when given. It never sets
+ * age bracket, unsaved opt-outs and locked notices the app applies (or those a reset left for the
+ * page), and installs the Janus bridge, all only on `url`'s site when given. It never sets
  * `fides_overrides.fides_string`, which leaves FidesJS's GPP signal `not ready`. Once consent is
  * cleared it only deletes the cookie. With no snapshot, the page's cookies are left as they are.
  */
@@ -501,11 +585,13 @@ export function seedScript(
     url,
     ageSignal = null,
     unsavedConsent = {},
+    disabledNotices = [],
   }: {
     disablePageSaves: boolean;
     url?: string;
     ageSignal?: AgeBracket | null;
     unsavedConsent?: ConsentValues;
+    disabledNotices?: string[];
   },
 ): string {
   const parts: string[] = [];
@@ -523,6 +609,9 @@ export function seedScript(
   }
   if (Object.keys(unsavedConsent).length > 0) {
     ownState.push(unsavedConsentScript(unsavedConsent));
+  }
+  if (disabledNotices.length > 0) {
+    ownState.push(installDisabledNoticesScript(disabledNotices));
   }
   parts.push(seedPageState(ownState.join("\n"), ownState.length > 0));
   // The bridge bundle ends in the `true;` react-native-webview expects.

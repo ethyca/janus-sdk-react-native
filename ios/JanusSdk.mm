@@ -73,6 +73,13 @@ static void (^rejecter(RCTPromiseRejectBlock reject))(NSString *, NSString *, NS
            resolve:(RCTPromiseResolveBlock)resolve
             reject:(RCTPromiseRejectBlock)reject
 {
+  NSMutableArray<NSString *> *disabledNotices = nil;
+  if (const auto keys = config.disabledNotices()) {
+    disabledNotices = [NSMutableArray new];
+    for (NSString *key : *keys) {
+      [disabledNotices addObject:key];
+    }
+  }
   [_impl initializeWithApiHost:config.apiHost() ?: @""
              privacyCenterHost:config.privacyCenterHost() ?: @""
                     propertyId:config.propertyId() ?: @""
@@ -89,6 +96,7 @@ static void (^rejecter(RCTPromiseRejectBlock reject))(NSString *, NSString *, NS
                enableAgeSignal:config.enableAgeSignal()
                     ageBracket:config.ageBracket()
                    consentSync:config.consentSync()
+               disabledNotices:disabledNotices
                        resolve:resolve
                         reject:rejecter(reject)];
 }
@@ -228,6 +236,13 @@ static void (^rejecter(RCTPromiseRejectBlock reject))(NSString *, NSString *, NS
               reject:(RCTPromiseRejectBlock)reject
 {
   [_impl setAgeSignal:ageBracket resolve:resolve reject:rejecter(reject)];
+}
+
+- (void)setDisabledNotices:(NSArray *)noticeKeys
+                   resolve:(RCTPromiseResolveBlock)resolve
+                    reject:(RCTPromiseRejectBlock)reject
+{
+  [_impl setDisabledNotices:noticeKeys resolve:resolve];
 }
 
 - (void)getLocationByIPAddress:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject

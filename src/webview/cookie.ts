@@ -5,16 +5,18 @@ import { NativeEventName, toJanusEvent, toWebViewConsent } from "../convert";
 import { call, currentLogger, eventEmitter } from "../runtime";
 import { JanusEventType, LogLevel } from "../types";
 import type { WebViewConsent } from "../types";
-import { encodedConsentCookie } from "./seed";
+import { encodedConsentCookie, pageConsentKey } from "./seed";
 
 const COOKIE_NAME = "fides_consent";
 const NATIVE_TIMEOUT_MS = 10_000;
 
-// Android emits no event for clearConsent, so Janus.clearConsent rewrites the cookies itself.
+// A clear emits none of these unless a notice was locked, so Janus.clearConsent rewrites the
+// cookies itself.
 const CONSENT_CHANGED: ReadonlySet<string> = new Set([
   JanusEventType.experienceSelectionUpdated,
   JanusEventType.consentUpdatedFromWebView,
   JanusEventType.ageSignalUpdated,
+  JanusEventType.disabledNoticesUpdated,
 ]);
 
 /**
@@ -26,6 +28,8 @@ export function seedsNatively(): boolean {
 }
 
 let queue: Promise<unknown> = Promise.resolve();
+// The consent each url's native cookie was last written from.
+const written = new Map<string, string>();
 
 function withTimeout<T>(promise: Promise<T>): Promise<T> {
   let timer: ReturnType<typeof setTimeout>;
@@ -67,16 +71,19 @@ async function writeCookie(
   snapshot: WebViewConsent,
 ): Promise<boolean> {
   const value = encodedConsentCookie(snapshot);
+  written.delete(url);
   try {
-    const written = await call((module) =>
+    const accepted = await call((module) =>
       value === null
         ? module.clearWebViewCookie(url, COOKIE_NAME)
         : module.writeWebViewCookie(url, COOKIE_NAME, value),
     );
-    if (!written) {
+    if (accepted) {
+      written.set(url, pageConsentKey(snapshot));
+    } else {
       log("The WebView rejected the app's consent cookie.", LogLevel.warning);
     }
-    return written;
+    return accepted;
   } catch (error) {
     log(
       `Couldn't write the app's consent cookie: ${String(error)}`,
@@ -105,11 +112,13 @@ export async function readConsentForPage(
 
 /**
  * Reads the app's consent for pages already showing `urls`. On Android it also rewrites each
- * url's cookie; `stored` holds the urls whose write worked. Rejects when the consent can't be
- * read.
+ * url's cookie, unless neither the consent changed nor `reset` is set, since the page may have
+ * saved its own choice there; `stored` holds the urls whose write worked. Rejects when the
+ * consent can't be read.
  */
 export async function readConsentForPages(
   urls: Iterable<string>,
+  reset: boolean,
 ): Promise<{ snapshot: WebViewConsent; stored: ReadonlySet<string> }> {
   const targets = new Set(urls);
   if (!seedsNatively()) {
@@ -119,7 +128,8 @@ export async function readConsentForPages(
     const snapshot = await readSnapshot();
     const stored = new Set<string>();
     for (const url of targets) {
-      if (await writeCookie(url, snapshot)) {
+      const unchanged = !reset && written.get(url) === pageConsentKey(snapshot);
+      if (unchanged || (await writeCookie(url, snapshot))) {
         stored.add(url);
       }
     }

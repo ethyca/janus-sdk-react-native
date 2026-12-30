@@ -93,6 +93,11 @@ export declare const JanusEventType: {
      */
     readonly ageSignalUpdated: "ageSignalUpdated";
     /**
+     * The list of locked notices changed. No detail: read `disabledNotices` from
+     * `Janus.webViewConsent`.
+     */
+    readonly disabledNoticesUpdated: "disabledNoticesUpdated";
+    /**
      * Janus wrote new `IABGPP_*` keys. It fires whenever Janus writes them, including at
      * launch and, with Enable TC string on in the GPP settings, in a TCF experience. No
      * detail: read `Janus.getIABGPPValues()` or `Janus.fidesString`.
@@ -162,6 +167,11 @@ export interface JanusConfiguration {
      * person and `clearIdentity` starts it again at sign-out. Defaults to false.
      */
     consentSync?: boolean;
+    /**
+     * Keys of notices the user can't change in the Janus banner and modal, or in `useJanusWebView`
+     * pages. Left out or null, it keeps the list set earlier with `Janus.setDisabledNotices`.
+     */
+    disabledNotices?: string[] | null;
 }
 /**
  * Notice keys to consent values. Values are booleans, or consent mechanism strings
@@ -209,6 +219,10 @@ export interface WebViewConsent extends ConsentMetadata {
      * option, or null while the age signal is off.
      */
     ageSignal: AgeBracket | null;
+    /**
+     * The notices locked with `setDisabledNotices`, for FidesJS's `fides_disabled_notices` option.
+     */
+    disabledNotices: string[];
 }
 /** A summary of the privacy experience Janus loaded. */
 export interface PrivacyExperience {

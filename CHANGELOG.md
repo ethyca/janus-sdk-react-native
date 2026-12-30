@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.0 (2026-12-30)
+
+Native build required: yes
+
+Native build required: yes
+
+- New: `Janus.setDisabledNotices` and `disabledNotices` in `initialize` lock notices, so the user can't change them in the native Janus banner and modal or in `useJanusWebView` pages. A locked notice keeps its current value; locking doesn't opt anyone out. See [Lock notices](ReactNativeImplementationGuide.md#lock-notices). Uses Janus iOS and Android SDK 1.7.0.
+- Fixed: after `clearIdentity()` or linking a different external ID, a web view loaded next could show the previous person's consent and device ID, and Janus could take that consent in as its own. Janus now overwrites the `fides_consent` cookie with a fresh one at sign-out (every one on iOS; the TCF screen's host on Android), and a managed web view that loads with consent saved before the sign-out is reset instead of taken in.
+
 ## 0.4.1 (2026-12-15)
 
 Native build required: yes

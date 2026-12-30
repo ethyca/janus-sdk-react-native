@@ -148,6 +148,16 @@ export declare const Janus: Readonly<{
      * the app store signal. Call it before showing an experience.
      */
     setAgeSignal(ageBracket: AgeBracket): Promise<void>;
+    /**
+     * Locks notices so the user can't change them in the Janus banner and modal, or in pages shown
+     * with `useJanusWebView`. A locked notice shows a disabled toggle and keeps its current value through every button, Accept All and Reject All
+     * included. Each call replaces the whole list, and an empty list unlocks every notice.
+     *
+     * Locking doesn't opt the user out: call `setConsent` first, then this. Janus holds the list in
+     * memory and clears it whenever it clears consent (`clearConsent`, `clearIdentity`, a sign-out, or
+     * linking a different external ID), so set it again on each launch and for the next account.
+     */
+    setDisabledNotices(noticeKeys: string[]): Promise<void>;
     /** Looks up the user's region from their IP address. Rejects with `LOCATION_ERROR` on failure. */
     getLocationByIPAddress(): Promise<IPLocation>;
     /**

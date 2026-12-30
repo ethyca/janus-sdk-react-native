@@ -4,9 +4,11 @@ import {
   cookieScript,
   encodedConsentCookie,
   installAgeSignalScript,
+  installDisabledNoticesScript,
   PAGE_CONSENT_AT_KEY,
   PAGE_IDENTITY_KEY,
   pageIdentityKey,
+  plainKeys,
   recordResetStateScript,
   unsavedConsentScript,
   unsavedOptOutKeys,
@@ -131,7 +133,7 @@ true;`;
  * holds neither consent nor a linked ID, and reloads. The bridge's `UpdateConsent` can't do
  * this: the page merges it into its own consent, FidesJS keeps the identity in memory, and
  * `Fides.init()` rebuilds the TC string from the experience in memory. The reloaded page starts
- * from `state`'s age bracket and unsaved opt-outs even if the WebView still has the seed from
+ * from `state`'s bracket, opt-outs and locks even if the WebView still has the seed from
  * before the change. A page without the bridge is left alone and the app is told, and a page on
  * another site than the one seeded is left alone without a word; its next load on the seeded site
  * takes the rebuilt seed.
@@ -170,6 +172,29 @@ ${installAgeSignalScript(signal)}
   return `if (${BRIDGE_PRESENT}) {
   if (window.Janus.updateFidesAgeSignal) {
     window.Janus.updateFidesAgeSignal(${JSON.stringify(signal)});
+  }${install}
+}
+true;`;
+}
+
+/**
+ * The script for `injectJavaScript` that gives an open page the notices the app has locked now,
+ * re-initializing FidesJS only when they changed. Pages without the Janus bridge are left alone.
+ */
+export function updateDisabledNoticesScript(noticeKeys: string[]): string {
+  const keys = plainKeys(noticeKeys);
+  const install =
+    keys.length === 0
+      ? ""
+      : ` else {
+${installDisabledNoticesScript(keys)}
+    if (window.Fides && window.Fides.initialized && window.Fides.init) {
+      window.Fides.init();
+    }
+  }`;
+  return `if (${BRIDGE_PRESENT}) {
+  if (window.Janus.updateDisabledNotices) {
+    window.Janus.updateDisabledNotices(${JSON.stringify(keys)});
   }${install}
 }
 true;`;

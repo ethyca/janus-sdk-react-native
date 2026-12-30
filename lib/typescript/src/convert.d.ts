@@ -19,7 +19,7 @@ export declare function toConsentMetadata(metadata: NativeConsentMetadata): Cons
  * choice and saved as the page loads; this cookie and push string leaves it out to match.
  */
 export declare function fidesStringForPage(fidesString: string): string;
-export declare function toWebViewConsent({ consent, fidesString, fidesUserDeviceId, linkedExternalId, nonApplicableNoticeKeys, ageSignal, isTCFExperience: _isTCFExperience, ...metadata }: NativeWebViewConsent): WebViewConsent;
+export declare function toWebViewConsent({ consent, fidesString, fidesUserDeviceId, linkedExternalId, nonApplicableNoticeKeys, ageSignal, disabledNotices, isTCFExperience: _isTCFExperience, ...metadata }: NativeWebViewConsent): WebViewConsent;
 export declare function toApplyConsentStringResult({ outcome, clampedNoticeKeys, }: NativeApplyConsentStringResult): ApplyConsentStringResult;
 /** Maps an event type string to a `JanusEventType`, or `unknown` if it isn't one. */
 export declare function parseJanusEventType(value: unknown): JanusEventType;

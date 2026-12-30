@@ -17,6 +17,7 @@ import { handleWebViewMessage } from "./messages";
 import {
   restartPageScript,
   updateAgeSignalScript,
+  updateDisabledNoticesScript,
   updateUnsavedConsentScript,
   updateConsentScript,
 } from "./push";
@@ -24,6 +25,7 @@ import {
   consentCookie,
   isOnSeededSite,
   onlyOnSiteOf,
+  pageConsentKey,
   pageIdentityKey,
   seedScript,
   unsavedOptOuts,
@@ -92,11 +94,16 @@ export function mountedJanusWebViews(): ReadonlyMap<WebViewRef, string> {
 async function syncNow(): Promise<void> {
   const views = [...mountedWebViews.values()];
   if (views.length === 0) {
+    // A page opened later starts from the cleared consent, so it's owed no reset.
+    resetPending = false;
     return;
   }
   let consent: Awaited<ReturnType<typeof readConsentForPages>>;
   try {
-    consent = await readConsentForPages(views.map(({ url }) => url));
+    consent = await readConsentForPages(
+      views.map(({ url }) => url),
+      resetPending,
+    );
   } catch (error) {
     log(
       `Couldn't read the app's consent for the open pages: ${String(error)}`,
@@ -143,30 +150,40 @@ export function syncMountedWebViews({
 
 // The script that brings an open page up to `snapshot`. A new identity restarts the page and a
 // clear resets it; the reload can start before the WebView has the rebuilt seed, so both carry
-// the bracket and opt-outs the page should start from. Without a saved choice there's no
-// consent to push, only the bracket and unsaved opt-outs, which the page takes without a reload.
+// the bracket, opt-outs and locks the page should start from. Without a saved choice there's no
+// consent to push, only the unsaved opt-outs. The page takes the rest without a reload. When only
+// the locks changed, consent isn't pushed, so a choice made in the page stays.
 function pushScript(
   snapshot: WebViewConsent,
   reset: boolean,
   newIdentity: boolean,
+  consentChanged: boolean,
 ): string {
   const unsavedConsent = unsavedOptOuts(snapshot);
   if (newIdentity || (reset && consentCookie(snapshot) === null)) {
     return restartPageScript(snapshot, {
       ageSignal: snapshot.ageSignal,
+      disabledNotices: snapshot.disabledNotices,
       unsavedConsent,
     });
   }
-  if (consentCookie(snapshot) === null) {
-    return `${updateUnsavedConsentScript(unsavedConsent)}\n${updateAgeSignalScript(snapshot.ageSignal)}`;
+  const locks = updateDisabledNoticesScript(snapshot.disabledNotices);
+  if (!consentChanged) {
+    return locks;
   }
-  return `${updateConsentScript(snapshot)}\n${updateAgeSignalScript(snapshot.ageSignal)}`;
+  return [
+    consentCookie(snapshot) === null
+      ? updateUnsavedConsentScript(unsavedConsent)
+      : updateConsentScript(snapshot),
+    updateAgeSignalScript(snapshot.ageSignal),
+    locks,
+  ].join("\n");
 }
 
 async function buildSeed(
   url: string,
   disablePageSaves: boolean,
-): Promise<{ script: string; identity: string | null }> {
+): Promise<{ script: string; snapshot: WebViewConsent | null }> {
   try {
     const { snapshot, stored } = await readConsentForPage(url);
     // A stored cookie is newer than this script once consent changes, so the page keeps it.
@@ -175,8 +192,9 @@ async function buildSeed(
       url,
       ageSignal: snapshot.ageSignal,
       unsavedConsent: unsavedOptOuts(snapshot),
+      disabledNotices: snapshot.disabledNotices,
     });
-    return { script, identity: pageIdentityKey(snapshot) };
+    return { script, snapshot };
   } catch (error) {
     // The page still gets the bridge, and starts from its own consent as it would without the app.
     log(
@@ -185,7 +203,7 @@ async function buildSeed(
     );
     return {
       script: seedScript(null, { disablePageSaves, url }),
-      identity: null,
+      snapshot: null,
     };
   }
 }
@@ -212,8 +230,8 @@ export function useJanusWebView({
   // the previous page until the new seed is ready, rather than loading the new one unseeded.
   const shownUrl = seed?.url ?? url;
   const pageUrl = useRef(shownUrl);
-  // The identity the page was last seeded with, or null before the first seed.
-  const seededIdentity = useRef<string | null>(null);
+  // The app's state the page was last given, or null before the first seed.
+  const given = useRef<WebViewConsent | null>(null);
 
   useEffect(() => {
     appOnMessage.current = onMessage;
@@ -231,17 +249,19 @@ export function useJanusWebView({
           return;
         }
         seedBuilds.current += 1;
-        const identity = pageIdentityKey(snapshot);
+        const last = given.current;
+        given.current = snapshot;
         const newIdentity =
-          seededIdentity.current !== null &&
-          seededIdentity.current !== identity;
-        seededIdentity.current = identity;
+          last !== null && pageIdentityKey(last) !== pageIdentityKey(snapshot);
+        const consentChanged =
+          last === null || pageConsentKey(last) !== pageConsentKey(snapshot);
         setSeed({
           script: seedScript(stored ? null : snapshot, {
             disablePageSaves,
             url,
             ageSignal: snapshot.ageSignal,
             unsavedConsent: unsavedOptOuts(snapshot),
+            disabledNotices: snapshot.disabledNotices,
           }),
           url,
           disablePageSaves,
@@ -249,7 +269,10 @@ export function useJanusWebView({
         // A page can define the bridge's methods itself, so a script carrying the app's identity runs
         // only on the site the page was seeded for.
         ref.current?.injectJavaScript(
-          onlyOnSiteOf(url, pushScript(snapshot, reset, newIdentity)),
+          onlyOnSiteOf(
+            url,
+            pushScript(snapshot, reset, newIdentity, consentChanged),
+          ),
         );
       },
     };
@@ -275,9 +298,9 @@ export function useJanusWebView({
     let current = true;
     seedBuilds.current += 1;
     const build = seedBuilds.current;
-    buildSeed(url, disablePageSaves).then(({ script, identity }) => {
+    buildSeed(url, disablePageSaves).then(({ script, snapshot }) => {
       if (current && build === seedBuilds.current) {
-        seededIdentity.current = identity;
+        given.current = snapshot;
         setSeed({ script, url, disablePageSaves });
       }
     });

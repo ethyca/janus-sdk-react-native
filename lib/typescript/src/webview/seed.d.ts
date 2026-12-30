@@ -3,6 +3,8 @@ import type { AgeBracket, ConsentValues, WebViewConsent } from "../types.js";
 export declare function chosenConsent(snapshot: WebViewConsent): ConsentValues;
 /** The identity a page was seeded with, to tell when the device ID or the linked ID changes. */
 export declare function pageIdentityKey(snapshot: WebViewConsent): string;
+/** What a page takes besides the locked notices: a change to those alone leaves its consent be. */
+export declare function pageConsentKey(snapshot: WebViewConsent): string;
 /**
  * The `fides_consent` cookie FidesJS would have saved for the app's consent, or null when the
  * user hasn't given any.
@@ -28,6 +30,17 @@ export declare function cookieScript(encodedValue: string | null): string;
  * `window.Janus.updateFidesAgeSignal`, which re-initializes FidesJS with a new value.
  */
 export declare function installAgeSignalScript(signal: AgeBracket | null): string;
+/**
+ * Page script that adds the notices the app locked to FidesJS's `fides_disabled_notices` override
+ * each time FidesJS initializes, so its screens show them disabled. The page's own locks, from its
+ * overrides, its cookie or its FidesJS configuration, are kept, and unlocking takes away only the
+ * app's. A page without FidesJS and embedded frames never get the list. Only plain notice keys are
+ * passed. It installs `window.Janus.updateDisabledNotices`, which re-initializes FidesJS with a new
+ * list.
+ */
+export declare function installDisabledNoticesScript(noticeKeys: string[]): string;
+/** The keys FidesJS can take in a comma-separated list, in a fixed order. */
+export declare function plainKeys(noticeKeys: string[]): string[];
 /**
  * Whether a frame at `frameUrl` is on `seededUrl`'s site, the registrable domain the seed runs
  * on. Without the browser's public suffix list, the site is the seeded host's last two labels,
@@ -65,9 +78,10 @@ export declare function unsavedOptOuts(snapshot: WebViewConsent): ConsentValues;
 export declare function unsavedConsentScript(values: ConsentValues): string;
 /** The opt-outs as FidesJS's comma-separated `fides_unsaved_opt_outs`. */
 export declare function unsavedOptOutKeys(values: ConsentValues): string;
-/** The age bracket and unsaved opt-outs a page reset by the app starts from. */
+/** The age bracket, unsaved opt-outs and locked notices a page reset by the app starts from. */
 export interface PageResetState {
     ageSignal: AgeBracket | null;
+    disabledNotices?: string[];
     unsavedConsent: ConsentValues;
 }
 /**
@@ -80,15 +94,16 @@ export declare function recordResetStateScript(state: PageResetState): string;
 /**
  * The script for `injectedJavaScriptBeforeContentLoaded`: seeds the app's consent into the
  * page's `fides_consent` cookie, optionally disables the page's own saves, passes FidesJS the
- * age bracket and unsaved opt-outs the app applies (or those a reset left for the page), and
- * installs the Janus bridge, all only on `url`'s site when given. It never sets
+ * age bracket, unsaved opt-outs and locked notices the app applies (or those a reset left for the
+ * page), and installs the Janus bridge, all only on `url`'s site when given. It never sets
  * `fides_overrides.fides_string`, which leaves FidesJS's GPP signal `not ready`. Once consent is
  * cleared it only deletes the cookie. With no snapshot, the page's cookies are left as they are.
  */
-export declare function seedScript(snapshot: WebViewConsent | null, { disablePageSaves, url, ageSignal, unsavedConsent, }: {
+export declare function seedScript(snapshot: WebViewConsent | null, { disablePageSaves, url, ageSignal, unsavedConsent, disabledNotices, }: {
     disablePageSaves: boolean;
     url?: string;
     ageSignal?: AgeBracket | null;
     unsavedConsent?: ConsentValues;
+    disabledNotices?: string[];
 }): string;
 //# sourceMappingURL=seed.d.ts.map

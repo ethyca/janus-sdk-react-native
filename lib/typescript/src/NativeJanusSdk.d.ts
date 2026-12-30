@@ -20,6 +20,7 @@ export type NativeJanusConfiguration = {
     enableAgeSignal: boolean;
     ageBracket: string | null;
     consentSync: boolean;
+    disabledNotices: string[] | null;
 };
 /** Timestamps are ISO 8601 strings on both platforms, or null when unset. */
 export type NativeConsentMetadata = {
@@ -43,6 +44,7 @@ export type NativeWebViewConsent = {
     linkedExternalId: string | null;
     nonApplicableNoticeKeys: string[];
     ageSignal: string | null;
+    disabledNotices: string[];
     /** Whether the current experience is a TCF one. */
     isTCFExperience: boolean;
 };
@@ -115,6 +117,7 @@ export interface Spec extends TurboModule {
     clearIdentity(): Promise<void>;
     /** `ageBracket` is one of the `AgeBracket` values in `src/types.ts`. */
     setAgeSignal(ageBracket: string): Promise<void>;
+    setDisabledNotices(noticeKeys: string[]): Promise<void>;
     getLocationByIPAddress(): Promise<NativeLocation>;
     /** Installs (true) or removes (false) the native logger that emits `JanusLog` events. */
     setLoggerEnabled(enabled: boolean): Promise<void>;
